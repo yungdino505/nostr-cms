@@ -26,9 +26,9 @@ const LIVE = "wss://relay.primal.net/";
 const SECOND_LIVE = "wss://nos.lol/";
 const DEAD = "wss://relay-does-not-exist.invalid/";
 
-const content =
-  "amy wrapper smoke test — ignore. Posted from a throwaway key while building a publishing " +
-  "app; will be deleted. 2026-12-07";
+// Test content must never describe the project or what it is for: these events are public
+// and permanent-ish. Keep it meaningless on purpose.
+const content = "spooky test";
 
 type SignResult = { event: { id: string; pubkey: string; kind: number; tags: string[][] } };
 type PublishResult = {
