@@ -18,7 +18,21 @@ Read it before changing direction — it holds the decisions and the reasons.
   never spawns a process. `bun test` covers it — including that the runner is called **zero**
   times for a bad draft.
 
+- **T3 — publish, per relay.** Done. `bun run publish-test` signs one marked kind 1 and
+  reports `published_to` / `rejected_by` per relay, then fetches it back by id. Live event:
+  `1223b204…` on `relay.primal.net` and `nos.lol`.
+
 Nothing else exists yet: no server, no form, no SQLite, no bunker pairing.
+
+## amy 1.22.0 quirks found in use
+
+- `amy event --relay …` appears in amy's own help text and is **rejected** by its parser
+  (`unknown flag: --relay`). Relay targeting lives on `publish`. The flow is always
+  sign with `event`, then `publish` the signed event from stdin.
+- `publish --timeout` is likewise documented in some places and rejected here; there is no
+  per-command timeout flag on `publish`.
+- `amy encode nevent …` returns `{"nevent":"nevent1…"}`, not a bare string.
+- Worth reporting upstream once we have a second data point on a later version.
 
 ## Fetching amy
 
@@ -43,6 +57,7 @@ bun install                 # no deps yet; keeps the lockfile honest
 bun test                    # validator + the "nothing reaches amy" guarantee
 bun run sign-fixture        # T1 acceptance check
 bun run sign-draft          # T1 + T2 end to end: lane -> amy -> verify
+bun run publish-test        # T3: publishes to a real relay (idempotent; --new to mint another)
 ```
 
 Expected output ends with:

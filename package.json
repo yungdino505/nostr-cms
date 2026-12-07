@@ -7,6 +7,7 @@
   "scripts": {
     "test": "bun test",
     "sign-fixture": "bun run scripts/sign-fixture.ts",
-    "sign-draft": "bun run scripts/sign-draft.ts"
+    "sign-draft": "bun run scripts/sign-draft.ts",
+    "publish-test": "bun run scripts/publish-test.ts"
   }
 }
