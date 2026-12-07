@@ -26,6 +26,8 @@
       button:disabled { opacity: 0.6; cursor: default; }
       aside { margin-top: 1.25rem; padding: 1rem 1.1rem; background: var(--panel);
               border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow); }
+      aside.ok { border-left: 4px solid var(--accent); }
+      aside.fail { border-left: 4px solid var(--danger); }
       aside ul { margin: 0.6rem 0; padding-left: 1.1rem; }
       aside li { margin: 0.15rem 0; }
       table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.9rem; }
@@ -85,7 +87,8 @@
       function showStatus(html, ok) {
         statusEl.hidden = false;
         statusEl.innerHTML = html;
-        statusEl.style.borderColor = ok ? "#2e7d32" : "#b3261e";
+        statusEl.classList.toggle("ok", Boolean(ok));
+        statusEl.classList.toggle("fail", !ok);
       }
 
       function clearErrors() {
@@ -112,7 +115,8 @@
       // able to check this before publishing without reading Nostr.
       function renderPreview(payload, saved = true) {
         statusEl.hidden = false;
-        statusEl.style.borderColor = "#2e7d32";
+        statusEl.classList.add("ok");
+        statusEl.classList.remove("fail");
         statusEl.innerHTML = "";
         statusEl.appendChild(
           el("div", {}, saved
@@ -159,7 +163,8 @@
         statusEl.hidden = false;
 
         if (payload.published_to && payload.published_to.length) {
-          statusEl.style.borderColor = "#2e7d32";
+          statusEl.classList.add("ok");
+        statusEl.classList.remove("fail");
           statusEl.appendChild(el("div", {}, "Published."));
           const list = el("ul");
           for (const relay of payload.published_to) list.appendChild(el("li", {}, "✅ " + relay));
@@ -167,7 +172,8 @@
           statusEl.appendChild(list);
           statusEl.appendChild(el("div", { className: "hint" }, "event " + payload.event_id));
         } else {
-          statusEl.style.borderColor = "#b3261e";
+          statusEl.classList.add("fail");
+          statusEl.classList.remove("ok");
           statusEl.appendChild(el("div", {}, "Not published."));
           const list = el("ul");
           for (const r of payload.rejected_by || []) list.appendChild(el("li", {}, `${r.relay} — ${r.reason}`));
