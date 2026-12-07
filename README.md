@@ -90,7 +90,10 @@ should not have to read Nostr.
 
 Six skins over one markup, chosen with `?theme=`:
 
-**Default: `press-green`** — warm paper, serif, bottle-green accent.
+**Default: `reaper-mix`** — owner's pick, 2026-12-07: reaper-green ground for large areas,
+reaper-pine for buttons and the preview panel.
+
+`press-green` — warm paper, serif, bottle-green accent.
 
 `press` (same, rust accent) · `studio` (dark, mono labels) · `tape` (70s cream/rust) ·
 `liner` (Swiss, black rules) · `cutting` (deep blue, rounded) · `broadside` (newspaper) ·

@@ -237,3 +237,29 @@
 [data-theme="reaper-pine"] textarea { color: #1b241e; border-radius: 2px; }
 [data-theme="reaper-green"] aside,
 [data-theme="reaper-pine"] aside { border: 1px solid var(--rule); }
+
+/* 11. Reaper mixed — the chosen one (2026-12-07).
+   Large areas take reaper-green (#2f3a34); the action button and the preview panel take
+   reaper-pine (#35503f / #2a3a33), so the parts you touch read darker than the ground they
+   sit on. Fields stay light, as REAPER's do. */
+[data-theme="reaper-mix"] {
+  --bg: #2f3a34;
+  --panel: #2a3a33;
+  --ink: #dae3dc;
+  --muted: #93a49a;
+  --rule: #1c2a22;
+  --accent: #7fc46e;
+  --danger: #d47166;
+  --field-bg: #e2e8e0;
+  --field-border: #131b17;
+  --radius: 2px;
+  --font-body: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --font-display: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --font-label: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --btn-bg: #35503f;
+  --btn-ink: #e6f0e9;
+  --shadow: inset 0 1px 0 #4a6b55;
+}
+[data-theme="reaper-mix"] input,
+[data-theme="reaper-mix"] textarea { color: #1b241e; border-radius: 2px; }
+[data-theme="reaper-mix"] aside { border: 1px solid #1c2a22; }
