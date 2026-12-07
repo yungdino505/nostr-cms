@@ -28,6 +28,11 @@ export interface SignOutcome {
   event?: SignedEvent;
 }
 
+export interface PublishOutcome extends SignOutcome {
+  published_to?: string[];
+  rejected_by?: Array<{ relay: string; reason: string }>;
+}
+
 export type Runner = (opts: Parameters<typeof runAmy>[0]) => Promise<AmyResult>;
 
 /**
@@ -78,3 +83,62 @@ function firstLine(text: string): string {
 }
 
 export { buildTags, validateDraft };
+
+export interface PublishOptions extends SignOptions {
+  relays: string[];
+}
+
+/**
+ * Sign, then publish the signed event. Two amy calls, one per relay set — this is the whole
+ * publish path, and the only place in the app that talks to a relay.
+ *
+ * `published_to` / `rejected_by` are per relay and are returned as such: a partial publish is
+ * a real outcome, not an error, and the caller decides what to tell the listener.
+ */
+export async function publishDraft(
+  opts: PublishOptions,
+  runner: Runner = runAmy,
+): Promise<PublishOutcome> {
+  const signed = await signDraft(opts, runner);
+  if (!signed.ok || !signed.event) return signed;
+
+  const result = await runner({
+    account: opts.account,
+    flags: opts.flags,
+    argv: ["publish", "-", "--relay", opts.relays.join(",")],
+    stdin: JSON.stringify(signed.event),
+  });
+
+  const payload = result.json as
+    | { published_to?: string[]; rejected_by?: Array<{ relay: string; reason: string }>; error?: string; detail?: string }
+    | null;
+
+  // amy exits 1 only when EVERY relay refuses, so a non-zero code here is a full failure.
+  if (result.code !== 0 || !payload) {
+    const reasons = (payload?.rejected_by ?? []).map((r) => `${r.relay}: ${r.reason}`);
+    const detail =
+      payload?.detail ??
+      (reasons.length ? reasons.join("; ") : firstLine(result.stderr || result.stdout));
+    return {
+      ok: false,
+      event: signed.event,
+      errors: [{ where: "relay", message: `nothing published: ${detail}` }],
+      published_to: payload?.published_to ?? [],
+      rejected_by: payload?.rejected_by ?? [],
+    };
+  }
+
+  const published_to = payload.published_to ?? [];
+  const rejected_by = payload.rejected_by ?? [];
+
+  return {
+    ok: published_to.length > 0,
+    event: signed.event,
+    errors:
+      published_to.length === 0
+        ? [{ where: "relay", message: "no relay accepted the event" }]
+        : [],
+    published_to,
+    rejected_by,
+  };
+}

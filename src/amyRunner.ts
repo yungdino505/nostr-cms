@@ -79,7 +79,9 @@ export async function runAmy(opts: AmyOptions): Promise<AmyResult> {
     proc.exited,
   ]);
 
-  return { code, stdout, stderr, json: parseJson(stdout) };
+  // Success objects go to stdout, failures go to stderr as {"error","detail"}. Parse both,
+  // or a refused publish looks like silence.
+  return { code, stdout, stderr, json: parseJson(stdout) ?? parseJson(stderr) };
 }
 
 /** amy --json prints one JSON object; ignore anything else on stdout. */

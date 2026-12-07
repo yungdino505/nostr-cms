@@ -27,7 +27,12 @@ Read it before changing direction — it holds the decisions and the reasons.
   generated from `GET /api/lane` — no field list is duplicated in HTML. `/?draft=<id>` opens a
   saved draft and shows what it would publish.
 
-Nothing else exists yet: no bunker pairing, and nothing in the UI can sign or publish (T6).
+- **T6 — publish from the UI.** Done, against the fixture account. The preview panel has a
+  Publish button; `POST /api/drafts/:id/publish` requires `{"confirm": true}`, signs, publishes
+  to `config.relays`, and stores `published_to` / `rejected_by` per relay in SQLite. A real
+  publish with the owner's identity still waits on T4.
+
+Nothing else exists yet: no bunker pairing, and no kind 1 note (only the 30023 companion).
 
 ## amy 1.22.0 quirks found in use
 
@@ -63,6 +68,7 @@ bun test                    # validator + the "nothing reaches amy" guarantee
 bun run sign-fixture        # T1 acceptance check
 bun run sign-draft          # T1 + T2 end to end: lane -> amy -> verify
 bun run publish-test        # T3: publishes to a real relay (idempotent; --new to mint another)
+bun run feed                # print the show's real GUIDs (bun run feed <rss-url>)
 bun run dev                 # T5: server + compose form on http://127.0.0.1:8787
 ```
 
@@ -79,6 +85,15 @@ PASS  signed offline, tags intact, signature verified
 "attached to your podcast 9173…"). The compose screen renders the summary; the JSON is in a
 `<details>`. If you add a tag rule, add its `plain` text too — a person checking a publish
 should not have to read Nostr.
+
+## Publishing is hard to do by accident
+
+Three things stop a stray request from putting an event on a relay: the route requires
+`{"confirm": true}`; the draft must pass the lane validator first; and `NOSTR_CMS_RELAYS`
+is the only way to point it elsewhere — set it to something unreachable to rehearse a failure.
+
+That last one exists because it was missing. A command intended for a dead relay published a
+real note on primal and nos.lol instead; it was deleted, and the gap is now closed.
 
 ## Two things worth knowing before editing
 

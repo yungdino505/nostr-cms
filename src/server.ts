@@ -13,8 +13,19 @@
 
 import { podcastEpisode, prepare, type Draft } from "./lane";
 import { config } from "./config";
+import { publishDraft } from "./publish";
+import type { Runner } from "./publish";
 import { fetchFeed, type Feed } from "./feed";
-import { deleteDraft, getDraft, listDrafts, openDb, saveDraft, type Db } from "./db";
+import {
+  deleteDraft,
+  getDraft,
+  listDrafts,
+  listPublishes,
+  openDb,
+  saveDraft,
+  savePublish,
+  type Db,
+} from "./db";
 
 const LANE = podcastEpisode;
 const KIND = 30023; // the long-form companion; kind 1 arrives with the publish flow
@@ -24,6 +35,11 @@ export interface AppOptions {
   port?: number;
   /** Injected in tests so nothing reaches the network. */
   feed?: Feed | null;
+  /** Injected in tests so nothing is signed or published for real. */
+  runner?: Runner;
+  /** Signing account. Defaults to the fixture account until a bunker is paired (T4). */
+  account?: string;
+  relays?: string[];
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -100,6 +116,76 @@ export function createApp(options: AppOptions = {}) {
         if (!row) return json({ error: "not_found" }, 404);
         const checked = prepare(LANE, row.fields, KIND);
         return json({ ok: checked.ok, errors: checked.errors, preview: { kind: KIND, summary: checked.summary, tags: checked.tags } });
+      }
+
+      const publishMatch = path.match(/^\/api\/drafts\/([\w-]+)\/publish$/);
+      if (publishMatch && req.method === "POST") {
+        const row = getDraft(db, publishMatch[1]!);
+        if (!row) return json({ error: "not_found" }, 404);
+
+        // Publishing is irreversible, so it must be asked for explicitly rather than by a
+        // stray request that happens to hit the right URL (V2 decision 8).
+        let confirm = false;
+        try {
+          confirm = ((await req.json()) as { confirm?: boolean } | null)?.confirm === true;
+        } catch {
+          confirm = false;
+        }
+        if (!confirm) {
+          return json(
+            {
+              ok: false,
+              error: "confirm_required",
+              errors: [
+                {
+                  where: "confirm",
+                  message:
+                    "publishing must be confirmed: POST {\"confirm\": true}. A signed event on a public relay cannot be unpublished.",
+                },
+              ],
+            },
+            400,
+          );
+        }
+
+        const account = options.account ?? config.fixtureAccount;
+        const outcome = await publishDraft(
+          {
+            lane: LANE,
+            draft: row.fields,
+            account,
+            relays: options.relays ?? [...config.relays],
+            flags: account === config.fixtureAccount ? ["--secret-backend", "plaintext"] : undefined,
+          },
+          options.runner,
+        );
+
+        if (outcome.event) {
+          savePublish(db, {
+            event_id: outcome.event.id,
+            draft_id: row.id,
+            kind: outcome.event.kind,
+            published_to: outcome.published_to ?? [],
+            rejected_by: outcome.rejected_by ?? [],
+            eventJson: JSON.stringify(outcome.event),
+          });
+        }
+
+        return json(
+          {
+            ok: outcome.ok,
+            errors: outcome.errors,
+            event_id: outcome.event?.id,
+            published_to: outcome.published_to ?? [],
+            rejected_by: outcome.rejected_by ?? [],
+          },
+          outcome.ok ? 201 : 502,
+        );
+      }
+
+      const publishesMatch = path.match(/^\/api\/drafts\/([\w-]+)\/publishes$/);
+      if (publishesMatch && req.method === "GET") {
+        return json({ publishes: listPublishes(db, publishesMatch[1]!) });
       }
 
       const match = path.match(/^\/api\/drafts\/([\w-]+)$/);

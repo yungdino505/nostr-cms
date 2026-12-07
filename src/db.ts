@@ -25,6 +25,17 @@ export function openDb(path: string): Db {
   const db = new Database(path, { create: true });
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec(`
+    CREATE TABLE IF NOT EXISTS publishes (
+      event_id    TEXT PRIMARY KEY,
+      draft_id    TEXT NOT NULL,
+      kind        INTEGER NOT NULL,
+      published_to TEXT NOT NULL,
+      rejected_by TEXT NOT NULL,
+      event_json  TEXT NOT NULL,
+      created_at  INTEGER NOT NULL
+    );
+  `);
+  db.exec(`
     CREATE TABLE IF NOT EXISTS drafts (
       id          TEXT PRIMARY KEY,
       lane        TEXT NOT NULL,
@@ -80,4 +91,75 @@ export function listDrafts(db: Db, limit = 50): DraftRow[] {
 export function deleteDraft(db: Db, id: string): boolean {
   const res = db.query(`DELETE FROM drafts WHERE id = ?1`).run(id);
   return res.changes > 0;
+}
+
+export interface PublishRow {
+  event_id: string;
+  draft_id: string;
+  kind: number;
+  published_to: string[];
+  rejected_by: Array<{ relay: string; reason: string }>;
+  event_json: string;
+  created_at: number;
+}
+
+/** The record of what actually went out. A draft is intent; this is the artifact. */
+export function savePublish(
+  db: Db,
+  input: {
+    event_id: string;
+    draft_id: string;
+    kind: number;
+    published_to: string[];
+    rejected_by: Array<{ relay: string; reason: string }>;
+    eventJson: string;
+  },
+): PublishRow {
+  db.query(
+    `INSERT INTO publishes (event_id, draft_id, kind, published_to, rejected_by, event_json, created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+     ON CONFLICT(event_id) DO UPDATE SET
+       draft_id = excluded.draft_id,
+       kind = excluded.kind,
+       published_to = excluded.published_to,
+       rejected_by = excluded.rejected_by`,
+  ).run(
+    input.event_id,
+    input.draft_id,
+    input.kind,
+    JSON.stringify(input.published_to),
+    JSON.stringify(input.rejected_by),
+    input.eventJson,
+    Date.now(),
+  );
+  return getPublish(db, input.event_id)!;
+}
+
+export function getPublish(db: Db, eventId: string): PublishRow | null {
+  const row = db
+    .query<{ event_id: string; draft_id: string; kind: number; published_to: string; rejected_by: string; event_json: string; created_at: number }, [string]>(
+      `SELECT event_id, draft_id, kind, published_to, rejected_by, event_json, created_at
+         FROM publishes WHERE event_id = ?1`,
+    )
+    .get(eventId);
+  if (!row) return null;
+  return {
+    ...row,
+    published_to: JSON.parse(row.published_to) as string[],
+    rejected_by: JSON.parse(row.rejected_by) as Array<{ relay: string; reason: string }>,
+  };
+}
+
+export function listPublishes(db: Db, draftId: string): PublishRow[] {
+  const rows = db
+    .query<{ event_id: string; draft_id: string; kind: number; published_to: string; rejected_by: string; event_json: string; created_at: number }, [string]>(
+      `SELECT event_id, draft_id, kind, published_to, rejected_by, event_json, created_at
+         FROM publishes WHERE draft_id = ?1 ORDER BY created_at DESC`,
+    )
+    .all(draftId);
+  return rows.map((r) => ({
+    ...r,
+    published_to: JSON.parse(r.published_to) as string[],
+    rejected_by: JSON.parse(r.rejected_by) as Array<{ relay: string; reason: string }>,
+  }));
 }

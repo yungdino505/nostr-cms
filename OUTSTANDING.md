@@ -14,4 +14,5 @@ they are settled.
   `vendor\amy\1.22.0\bin\amy.bat --account fixture-test delete <id> --relay "wss://relay.primal.net/,wss://nos.lol/"`
 
 An earlier note (`1223b204…`) was deleted this way and both relays returned count 0 afterwards,
-so the process works.
+so the process works. A third (`776803f5…`, kind 30023, published by mistake while testing T6)
+was deleted the same way on 2026-12-07; both relays returned count 0.

@@ -96,11 +96,54 @@
         const list = el("ul");
         for (const line of payload.preview.summary) list.appendChild(el("li", {}, line));
         statusEl.appendChild(list);
+        if (currentId) {
+          const publishBtn = el("button", { type: "button", textContent: "Publish to " + relaysLabel() });
+          publishBtn.style.marginTop = "0.75rem";
+          publishBtn.addEventListener("click", () => publish(currentId, publishBtn));
+          statusEl.appendChild(publishBtn);
+        }
+
         const details = el("details");
         details.appendChild(el("summary", { className: "hint" }, "the raw tags, if you want them"));
         const pre = el("pre", { className: "hint" }, JSON.stringify(payload.preview.tags, null, 2));
         details.appendChild(pre);
         statusEl.appendChild(details);
+      }
+
+      let relaysShown = [];
+      function relaysLabel() {
+        return relaysShown.map((r) => r.replace("wss://", "").replace(/\/$/, "")).join(" + ");
+      }
+
+      async function publish(draftId, button) {
+        if (!confirm("Publish this? A signed event on a public relay cannot be unpublished.")) return;
+        button.disabled = true;
+        button.textContent = "Publishing…";
+        const res = await fetch(`/api/drafts/${draftId}/publish`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ confirm: true }),
+        });
+        const payload = await res.json();
+        statusEl.innerHTML = "";
+        statusEl.hidden = false;
+
+        if (payload.published_to && payload.published_to.length) {
+          statusEl.style.borderColor = "#2e7d32";
+          statusEl.appendChild(el("div", {}, "Published."));
+          const list = el("ul");
+          for (const relay of payload.published_to) list.appendChild(el("li", {}, "✅ " + relay));
+          for (const r of payload.rejected_by || []) list.appendChild(el("li", {}, `❌ ${r.relay} — ${r.reason}`));
+          statusEl.appendChild(list);
+          statusEl.appendChild(el("div", { className: "hint" }, "event " + payload.event_id));
+        } else {
+          statusEl.style.borderColor = "#b3261e";
+          statusEl.appendChild(el("div", {}, "Not published."));
+          const list = el("ul");
+          for (const r of payload.rejected_by || []) list.appendChild(el("li", {}, `${r.relay} — ${r.reason}`));
+          for (const e of payload.errors || []) list.appendChild(el("li", {}, `[${e.where}] ${e.message}`));
+          statusEl.appendChild(list);
+        }
       }
 
       function renderLane() {
@@ -199,6 +242,7 @@
 
       (async () => {
         lane = await (await fetch("/api/lane")).json();
+        relaysShown = lane.relays || [];
         renderLane();
         await prefillFromFeed();
         await loadDrafts();
