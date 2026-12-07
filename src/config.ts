@@ -16,3 +16,36 @@ export const config = {
   /** Test-only account, used by fixtures and by T6 while there is no bunker yet. */
   fixtureAccount: "fixture-test",
 } as const;
+
+export interface Identity {
+  id: string;
+  /** What the switch says. */
+  name: string;
+  /** The publisher. Its NIP-65 list decides where events go. */
+  npub: string;
+  /** The amy account that holds (or bunkers) the key for this npub. */
+  account: string;
+  /** Why this identity might not be usable yet, shown in the UI. */
+  note?: string;
+}
+
+/**
+ * Who can publish. One entry per npub. Adding a person or a second show is a new object here
+ * plus an amy account; nothing in the server or the page assumes there is only one.
+ */
+export const identities: Identity[] = [
+  {
+    id: "hotwax",
+    name: "Hot Wax Social Club",
+    npub: "npub1er2vkexlh7kd56j929crc4stw83hqzvl0xpewsrv3ceyda9ld3xszwjwex",
+    account: "hotwax",
+    note: "needs the bunker pairing (T4) before it can sign",
+  },
+  {
+    id: "test",
+    name: "Test key",
+    npub: "npub1yq28edpc8uh5zuhc334va309xc7gqjan5xkqdmu2vjvmgp5mptxsq5605m",
+    account: "fixture-test",
+    note: "throwaway key for rehearsals",
+  },
+];

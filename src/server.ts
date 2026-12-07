@@ -12,7 +12,8 @@
 // The route that signs and publishes arrives in T6; nothing here knows about amy.
 
 import { podcastEpisode, prepare, type Draft } from "./lane";
-import { config } from "./config";
+import { config, identities, type Identity } from "./config";
+import { relaysFor, resolveRelays } from "./relays";
 import { publishDraft } from "./publish";
 import type { Runner } from "./publish";
 import { fetchFeed, type Feed } from "./feed";
@@ -40,6 +41,8 @@ export interface AppOptions {
   /** Signing account. Defaults to the fixture account until a bunker is paired (T4). */
   account?: string;
   relays?: string[];
+  /** Who can publish. Defaults to `config.identities`. */
+  identities?: Identity[];
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -62,6 +65,26 @@ export function createApp(options: AppOptions = {}) {
         return new Response(Bun.file(new URL("../public/theme.css", import.meta.url)), {
           headers: { "content-type": "text/css; charset=utf-8" },
         });
+      }
+
+      if (req.method === "GET" && path === "/api/identities") {
+        const list = options.identities ?? identities;
+        const out = [];
+        for (const identity of list) {
+          const relays = options.relays
+            ? { write: [...options.relays], read: [], unknown: false }
+            : await relaysFor(identity.npub, options.runner);
+          out.push({
+            id: identity.id,
+            name: identity.name,
+            npub: identity.npub,
+            account: identity.account,
+            note: identity.note,
+            relays: resolveRelays(relays, config.relays),
+            relaysFromPubkey: !relays.unknown,
+          });
+        }
+        return json({ identities: out });
       }
 
       if (req.method === "GET" && path === "/api/feed") {
@@ -132,8 +155,11 @@ export function createApp(options: AppOptions = {}) {
         // Publishing is irreversible, so it must be asked for explicitly rather than by a
         // stray request that happens to hit the right URL (V2 decision 8).
         let confirm = false;
+        let identityId: string | undefined;
         try {
-          confirm = ((await req.json()) as { confirm?: boolean } | null)?.confirm === true;
+          const body = (await req.json()) as { confirm?: boolean; identity?: string } | null;
+          confirm = body?.confirm === true;
+          identityId = body?.identity;
         } catch {
           confirm = false;
         }
@@ -154,14 +180,24 @@ export function createApp(options: AppOptions = {}) {
           );
         }
 
-        const account = options.account ?? config.fixtureAccount;
+        const list = options.identities ?? identities;
+        const identity =
+          list.find((i) => i.id === identityId) ??
+          list.find((i) => i.account === (options.account ?? config.fixtureAccount)) ??
+          list[0]!;
+
+        // Where this npub actually publishes, not where we feel like sending it.
+        const relays = options.relays
+          ? [...options.relays]
+          : resolveRelays(await relaysFor(identity.npub, options.runner), config.relays);
+
         const outcome = await publishDraft(
           {
             lane: LANE,
             draft: row.fields,
-            account,
-            relays: options.relays ?? [...config.relays],
-            flags: account === config.fixtureAccount ? ["--secret-backend", "plaintext"] : undefined,
+            account: identity.account,
+            relays,
+            flags: identity.account === config.fixtureAccount ? ["--secret-backend", "plaintext"] : undefined,
           },
           options.runner,
         );
@@ -181,6 +217,8 @@ export function createApp(options: AppOptions = {}) {
           {
             ok: outcome.ok,
             errors: outcome.errors,
+            identity: { id: identity.id, name: identity.name, npub: identity.npub },
+            relays,
             event_id: outcome.event?.id,
             published_to: outcome.published_to ?? [],
             rejected_by: outcome.rejected_by ?? [],

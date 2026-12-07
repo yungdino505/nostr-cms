@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { createApp } from "../src/server";
 import type { AmyResult } from "../src/amyRunner";
 import type { Runner } from "../src/publish";
+import { clearRelayCache } from "../src/relays";
 
 const dir = mkdtempSync(join(tmpdir(), "nostr-cms-publish-"));
 let app: ReturnType<typeof createApp>;
@@ -27,6 +28,24 @@ const good = {
 function runnerReturning(publishResult: unknown): Runner {
   return async (opts): Promise<AmyResult> => {
     calls.push(opts.argv[0]!);
+    if (opts.argv[0] === "fetch") {
+      return {
+        code: 0,
+        stdout: "",
+        stderr: "",
+        json: {
+          count: 1,
+          events: [
+            {
+              id: "1".repeat(64),
+              created_at: 1,
+              kind: 10002,
+              tags: [["r", "wss://relay.primal.net/"], ["r", "wss://relay.fountain.fm/"]],
+            },
+          ],
+        },
+      };
+    }
     if (opts.argv[0] === "event") {
       return {
         code: 0,
@@ -65,11 +84,12 @@ async function saveDraft(fields: unknown): Promise<string> {
 }
 
 beforeAll(() => {
+  // The relay cache is process-wide; start from nothing so this file's stub decides.
+  clearRelayCache();
   app = createApp({
     dbPath: join(dir, "test.db"),
     port: 0,
     account: "fixture-test",
-    relays: ["wss://relay.primal.net/", "wss://nos.lol/"],
     feed: null,
     runner: runnerReturning({
       event_id: "e".repeat(64),
@@ -102,8 +122,8 @@ describe("publishing a draft", () => {
     expect(body.rejected_by).toEqual([{ relay: "wss://nos.lol/", reason: "disconnected before OK" }]);
     expect(body.event_id).toBe("e".repeat(64));
 
-    // Exactly two amy calls: sign, then publish. Nothing else.
-    expect(calls).toEqual(["event", "publish"]);
+    // A relay lookup, then sign, then publish. Nothing else.
+    expect(calls).toEqual(["fetch", "event", "publish"]);
   });
 
   test("the publish is recorded against the draft", async () => {
@@ -146,16 +166,51 @@ describe("publishing a draft", () => {
   });
 });
 
+describe("relays follow the identity", () => {
+  test("publishing targets the npub's own NIP-65 write relays", async () => {
+    const id = await saveDraft(good);
+    const res = await fetch(`${base}/api/drafts/${id}/publish`, postConfirm());
+    const body = await res.json();
+    // The stub's 10002 lists primal + fountain, not the config fallback.
+    expect(body.relays).toEqual(["wss://relay.primal.net/", "wss://relay.fountain.fm/"]);
+    expect(body.identity.id).toBeTruthy();
+  });
+
+  test("GET /api/identities reports each identity with its relays", async () => {
+    const { identities } = await (await fetch(`${base}/api/identities`)).json();
+    expect(identities.length).toBeGreaterThan(1);
+    expect(identities[0].relaysFromPubkey).toBe(true);
+    expect(identities[0].relays).toContain("wss://relay.fountain.fm/");
+  });
+});
+
 describe("when every relay refuses", () => {
   test("reports the refusals and stores them", async () => {
     const failing = createApp({
       dbPath: join(dir, "failing.db"),
       port: 0,
       account: "fixture-test",
-      relays: ["wss://relay.primal.net/", "wss://nos.lol/"],
       feed: null,
       runner: async (opts): Promise<AmyResult> => {
-        if (opts.argv[0] === "event") {
+        if (opts.argv[0] === "fetch") {
+      return {
+        code: 0,
+        stdout: "",
+        stderr: "",
+        json: {
+          count: 1,
+          events: [
+            {
+              id: "1".repeat(64),
+              created_at: 1,
+              kind: 10002,
+              tags: [["r", "wss://relay.primal.net/"], ["r", "wss://relay.fountain.fm/"]],
+            },
+          ],
+        },
+      };
+    }
+    if (opts.argv[0] === "event") {
           return {
             code: 0,
             stdout: "",

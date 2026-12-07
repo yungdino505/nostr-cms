@@ -37,6 +37,16 @@
       td .hint { display: block; }
       code, pre { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; }
       details summary { cursor: pointer; }
+      .identity-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin: 0 0 1.25rem;
+                      padding: 0.6rem 0.75rem; border: 1px solid var(--rule); border-left: 4px solid var(--accent);
+                      background: var(--panel); border-radius: var(--radius); }
+      .identity-label { font-family: var(--font-label); font-size: 0.72rem; text-transform: uppercase;
+                        letter-spacing: 0.1em; color: var(--muted); }
+      .identity-options { display: inline-flex; border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; }
+      .identity-options button { border: 0; border-radius: 0; box-shadow: none; background: transparent;
+                                 color: var(--ink); padding: 0.35rem 0.8rem; font-size: 0.85rem; }
+      .identity-options button + button { border-left: 1px solid var(--rule); }
+      .identity-options button[aria-pressed="true"] { background: var(--btn-bg); color: var(--btn-ink); }
       .row-actions { text-align: right; }
       .row-actions button { padding: 0.35rem 0.75rem; font-size: 0.8rem; }
     </style>
@@ -45,6 +55,12 @@
     <main>
     <h1 id="lane-title">Compose</h1>
     <p class="hint" id="lane-meta"></p>
+
+    <div id="identity-bar" class="identity-bar" hidden>
+      <span class="identity-label">Publishing as</span>
+      <div id="identity-options" class="identity-options"></div>
+      <span id="identity-note" class="hint"></span>
+    </div>
 
     <form id="form" novalidate>
       <div id="fields"></div>
@@ -144,9 +160,39 @@
         statusEl.appendChild(details);
       }
 
+      let identities = [];
+      let selectedIdentity = null;
       let relaysShown = [];
       function relaysLabel() {
-        return relaysShown.map((r) => r.replace("wss://", "").replace(/\/$/, "")).join(" + ");
+        if (!relaysShown.length) return "…";
+        const shown = relaysShown.slice(0, 2).map((r) => r.replace("wss://", "").replace(/\/$/, ""));
+        const extra = relaysShown.length > 2 ? ` +${relaysShown.length - 2}` : "";
+        return shown.join(" + ") + extra;
+      }
+
+      function renderIdentities() {
+        const bar = document.getElementById("identity-bar");
+        const options = document.getElementById("identity-options");
+        const note = document.getElementById("identity-note");
+        if (!identities.length) return;
+        bar.hidden = false;
+        options.innerHTML = "";
+        for (const identity of identities) {
+          const button = el("button", { type: "button", textContent: identity.name });
+          button.setAttribute("aria-pressed", String(identity.id === selectedIdentity?.id));
+          button.addEventListener("click", () => {
+            selectedIdentity = identity;
+            relaysShown = identity.relays || [];
+            renderIdentities();
+          });
+          options.appendChild(button);
+        }
+        const count = relaysShown.length;
+        note.textContent =
+          (selectedIdentity?.note ? selectedIdentity.note + " · " : "") +
+          (selectedIdentity?.relaysFromPubkey
+            ? `${count} relays from its NIP-65 list`
+            : `${count} fallback relays (no NIP-65 list found)`);
       }
 
       async function publish(draftId, button) {
@@ -156,7 +202,7 @@
         const res = await fetch(`/api/drafts/${draftId}/publish`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ confirm: true }),
+          body: JSON.stringify({ confirm: true, identity: selectedIdentity?.id }),
         });
         const payload = await res.json();
         statusEl.innerHTML = "";
@@ -280,6 +326,16 @@
         lane = await (await fetch("/api/lane")).json();
         relaysShown = lane.relays || [];
         renderLane();
+
+        try {
+          const data = await (await fetch("/api/identities")).json();
+          identities = data.identities || [];
+          selectedIdentity = identities[0] ?? null;
+          relaysShown = selectedIdentity?.relays || relaysShown;
+          renderIdentities();
+        } catch {
+          /* the form still saves without a chooser */
+        }
         await prefillFromFeed();
         await loadDrafts();
 

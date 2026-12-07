@@ -106,6 +106,17 @@ radius). `--danger` exists so an error never looks like an action: button colour
 colour are separate tokens on purpose. Adding
 one means adding a block; nothing in the page or the server knows which theme is on.
 
+## Relays come from the identity, not from us
+
+A publish targets the selected identity's kind `10002` (NIP-65) **write** relays, fetched
+through amy and cached ten minutes. No list → the `config.relays` fallback, marked as such in
+the UI. Publishing a note to relays its npub never writes to is how a note becomes invisible to
+its own followers, which is why this is a lookup rather than a constant.
+
+Identities live in `src/config.ts`: a name, an npub, and the amy account that signs. The form
+shows a switch when there is more than one. Adding a person or a second show is one object plus
+an account — nothing in the server or page assumes a single publisher.
+
 ## Publishing is hard to do by accident
 
 Three things stop a stray request from putting an event on a relay: the route requires
