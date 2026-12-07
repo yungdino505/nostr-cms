@@ -31,6 +31,11 @@ export interface LaneTag {
   kinds?: number[];
   /** Shown when the tag is missing — says what breaks if it is. */
   because?: string;
+  /**
+   * The same tag said in English, for the compose screen ("podcast {podcastGuid}").
+   * Tags are shown to a person, never as JSON, unless they ask for the JSON.
+   */
+  plain?: string;
 }
 
 export interface Lane {
@@ -76,22 +81,25 @@ export const podcastEpisode: Lane = {
       required: true,
       kinds: [30023],
       because: "addressable content needs a `d` so a fix is a revision, not a duplicate",
+      plain: "revision key for this episode: {itemGuid}",
     },
-    { tag: "title", field: "title", required: true },
+    { tag: "title", field: "title", required: true, plain: "titled “{title}”" },
     {
       tag: "i",
       template: "podcast:guid:{podcastGuid}",
       required: true,
       because: "NIP-73 `i` is the spine — without it this is not attached to your podcast",
+      plain: "attached to your podcast {podcastGuid}",
     },
     {
       tag: "i",
       template: "podcast:item:guid:{itemGuid}",
       required: true,
       because: "the episode-level id is what Fountain and friends match a comment to",
+      plain: "attached to this episode {itemGuid}",
     },
-    { tag: "r", field: "audioUrl", required: true },
-    { tag: "t", const: "hotwax", required: false },
+    { tag: "r", field: "audioUrl", required: true, plain: "audio at {audioUrl}" },
+    { tag: "t", const: "hotwax", required: false, plain: "tagged hotwax" },
   ],
 };
 
@@ -194,14 +202,31 @@ export function buildTags(lane: Lane, draft: Draft, kind: number): { tags: strin
   return { tags, errors };
 }
 
+/**
+ * The same tags, said in English, one line per tag that will actually be emitted. Anything a
+ * person has to read should come from here rather than from the JSON arrays.
+ */
+export function describe(lane: Lane, draft: Draft, kind: number): string[] {
+  const lines: string[] = [];
+  for (const rule of lane.tags) {
+    if (rule.kinds && !rule.kinds.includes(kind)) continue;
+    const source = rule.plain ?? (rule.field ? `{${rule.field}}` : rule.template ?? rule.const ?? "");
+    const rendered = source.replace(/\{(\w+)\}/g, (_m, key: string) => (draft[key] ?? "").trim());
+    if (rendered.replace(/[\s:]/g, "") === "") continue;
+    lines.push(rendered);
+  }
+  return lines;
+}
+
 /** Everything a caller needs from one pass: is it valid, and what would be signed. */
 export function prepare(lane: Lane, draft: Draft, kind: number): {
   ok: boolean;
   errors: FieldError[];
   tags: string[][];
+  summary: string[];
 } {
   const fields = validateDraft(lane, draft);
   const built = buildTags(lane, draft, kind);
   const errors = [...fields.errors, ...built.errors];
-  return { ok: errors.length === 0, errors, tags: built.tags };
+  return { ok: errors.length === 0, errors, tags: built.tags, summary: describe(lane, draft, kind) };
 }

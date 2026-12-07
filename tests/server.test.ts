@@ -73,6 +73,12 @@ describe("drafts persist", () => {
     expect(draft.conventions).toBe(1);
     expect(preview.tags.some((t: string[]) => t[0] === "i")).toBe(true);
 
+    // The tags also come back as English, which is what the compose screen shows.
+    expect(Array.isArray(preview.summary)).toBe(true);
+    expect(preview.summary.join(" | ")).toContain(`your podcast ${good.podcastGuid}`);
+    expect(preview.summary.join(" | ")).toContain(`this episode ${good.itemGuid}`);
+    expect(preview.summary.join(" | ")).toContain(good.audioUrl);
+
     const reloaded = await (await fetch(`${base}/api/drafts/${draft.id}`)).json();
     expect(reloaded.draft.fields).toEqual(good);
     expect(reloaded.draft.id).toBe(draft.id);
@@ -90,6 +96,15 @@ describe("drafts persist", () => {
 
     const list = await (await fetch(`${base}/api/drafts`)).json();
     expect(list.drafts.filter((d: { id: string }) => d.id === first.draft.id).length).toBe(1);
+  });
+
+  test("GET /api/drafts/:id/preview says what it would publish, in English", async () => {
+    const { draft } = await (await post({ fields: good })).json();
+    const res = await fetch(`${base}/api/drafts/${draft.id}/preview`);
+    expect(res.status).toBe(200);
+    const { preview } = await res.json();
+    expect(preview.summary.join(" | ")).toContain(`your podcast ${good.podcastGuid}`);
+    expect(preview.tags.some((t: string[]) => t[0] === "d")).toBe(true);
   });
 
   test("DELETE removes it", async () => {

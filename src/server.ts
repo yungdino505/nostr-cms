@@ -70,8 +70,19 @@ export function createApp(options: AppOptions = {}) {
             conventions: LANE.conventionsVersion,
             fields,
           });
-          return json({ ok: true, draft: row, preview: { kind: KIND, tags: checked.tags } }, 201);
+          return json(
+            { ok: true, draft: row, preview: { kind: KIND, summary: checked.summary, tags: checked.tags } },
+            201,
+          );
         }
+      }
+
+      const previewMatch = path.match(/^\/api\/drafts\/([\w-]+)\/preview$/);
+      if (previewMatch && req.method === "GET") {
+        const row = getDraft(db, previewMatch[1]!);
+        if (!row) return json({ error: "not_found" }, 404);
+        const checked = prepare(LANE, row.fields, KIND);
+        return json({ ok: checked.ok, errors: checked.errors, preview: { kind: KIND, summary: checked.summary, tags: checked.tags } });
       }
 
       const match = path.match(/^\/api\/drafts\/([\w-]+)$/);

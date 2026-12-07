@@ -82,6 +82,27 @@
         statusEl.hidden = true;
       }
 
+      // The tags said in English. The JSON is behind a toggle, because a person should be
+      // able to check this before publishing without reading Nostr.
+      function renderPreview(payload, saved = true) {
+        statusEl.hidden = false;
+        statusEl.style.borderColor = "#2e7d32";
+        statusEl.innerHTML = "";
+        statusEl.appendChild(
+          el("div", {}, saved
+            ? `Saved. Publishing this would sign a kind ${payload.preview.kind}, which means a public note saying:`
+            : `Publishing this draft would sign a kind ${payload.preview.kind}, which means a public note saying:`),
+        );
+        const list = el("ul");
+        for (const line of payload.preview.summary) list.appendChild(el("li", {}, line));
+        statusEl.appendChild(list);
+        const details = el("details");
+        details.appendChild(el("summary", { className: "hint" }, "the raw tags, if you want them"));
+        const pre = el("pre", { className: "hint" }, JSON.stringify(payload.preview.tags, null, 2));
+        details.appendChild(pre);
+        statusEl.appendChild(details);
+      }
+
       function renderLane() {
         document.getElementById("lane-title").textContent = `Compose — ${lane.title}`;
         document.getElementById("lane-meta").textContent =
@@ -159,11 +180,7 @@
         }
         clearErrors();
         currentId = payload.draft.id;
-        showStatus(
-          `saved <code>${payload.draft.id}</code> — would sign kind ${payload.preview.kind} with tags ` +
-            `<code>${payload.preview.tags.map((t) => t[0]).join(" ")}</code>`,
-          true,
-        );
+        renderPreview(payload);
         await loadDrafts();
       });
 
@@ -171,6 +188,19 @@
         lane = await (await fetch("/api/lane")).json();
         renderLane();
         await loadDrafts();
+
+        // ?draft=<id> opens a saved draft, including what it would publish.
+        const id = new URLSearchParams(location.search).get("draft");
+        if (id) {
+          const res = await fetch("/api/drafts/" + id);
+          if (res.ok) {
+            const { draft } = await res.json();
+            currentId = draft.id;
+            fill(draft.fields);
+            const preview = await (await fetch(`/api/drafts/${id}/preview`)).json();
+            renderPreview({ preview: preview.preview }, false);
+          }
+        }
       })();
     </script>
   </body>

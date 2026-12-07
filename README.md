@@ -24,7 +24,8 @@ Read it before changing direction — it holds the decisions and the reasons.
 
 - **T5 — drafts, server, form.** Done. `bun run dev` serves a compose form on
   `127.0.0.1:8787`; POST a draft, it validates, persists to SQLite and reloads. The form is
-  generated from `GET /api/lane` — no field list is duplicated in HTML.
+  generated from `GET /api/lane` — no field list is duplicated in HTML. `/?draft=<id>` opens a
+  saved draft and shows what it would publish.
 
 Nothing else exists yet: no bunker pairing, and nothing in the UI can sign or publish (T6).
 
@@ -71,6 +72,13 @@ Expected output ends with:
 verify:  {"valid":true,"id_ok":true,"signature_ok":true}
 PASS  signed offline, tags intact, signature verified
 ```
+
+## Tags are shown in English, JSON behind a toggle
+
+`prepare()` returns both `tags` (the real arrays) and `summary` (one line per tag, e.g.
+"attached to your podcast 9173…"). The compose screen renders the summary; the JSON is in a
+`<details>`. If you add a tag rule, add its `plain` text too — a person checking a publish
+should not have to read Nostr.
 
 ## Two things worth knowing before editing
 
