@@ -95,7 +95,8 @@ Six skins over one markup, chosen with `?theme=`:
 `press` (same, rust accent) · `studio` (dark, mono labels) · `tape` (70s cream/rust) ·
 `liner` (Swiss, black rules) · `cutting` (deep blue, rounded) · `broadside` (newspaper) ·
 `reaper` (sampled from the owner's REAPER Default_7.0 theme: #333333 ground, #454545 panels,
-light #dee0e0 text fields, transport-green accent).
+light #dee0e0 text fields, transport-green accent) · `reaper-green` and `reaper-pine` (same
+structure, neutrals tinted green — subtle and deep respectively).
 
 They are token sets in `public/theme.css` (`--bg`, `--ink`, `--accent`, `--danger`, fonts,
 radius). `--danger` exists so an error never looks like an action: button colour and error

@@ -188,3 +188,52 @@
 [data-theme="reaper"] textarea { color: #1e2222; border-radius: 2px; }
 [data-theme="reaper"] aside { border: 1px solid #1f1f1f; }
 [data-theme="reaper"] button { border-color: #5a5a5a; }
+
+/* 9. Reaper, green-tinted — the same structure as `reaper`, with the neutrals pulled toward
+   green so the dark instrument feel carries the brand. Subtle: the greys are barely green. */
+[data-theme="reaper-green"] {
+  --bg: #2f3a34;
+  --panel: #37443d;
+  --ink: #dae3dc;
+  --muted: #93a49a;
+  --rule: #222b26;
+  --accent: #74b866;
+  --danger: #c96a5f;
+  --field-bg: #e2e8e0;
+  --field-border: #1e2620;
+  --radius: 2px;
+  --font-body: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --font-display: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --font-label: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --btn-bg: #46554c;
+  --btn-ink: #e8efe9;
+  --shadow: inset 0 1px 0 #5c6d61;
+}
+
+/* 10. Reaper, pine — deeper, more obviously green. Same layout, more nerve. */
+[data-theme="reaper-pine"] {
+  --bg: #22302a;
+  --panel: #2a3a33;
+  --ink: #d3e3d8;
+  --muted: #8aa495;
+  --rule: #17211c;
+  --accent: #7fc46e;
+  --danger: #d47166;
+  --field-bg: #dbe6dd;
+  --field-border: #131b17;
+  --radius: 2px;
+  --font-body: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --font-display: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --font-label: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --btn-bg: #35503f;
+  --btn-ink: #e6f0e9;
+  --shadow: inset 0 1px 0 #4a6b55;
+}
+
+/* REAPER edits on light fields, so both green variants need their own input ink. */
+[data-theme="reaper-green"] input,
+[data-theme="reaper-green"] textarea,
+[data-theme="reaper-pine"] input,
+[data-theme="reaper-pine"] textarea { color: #1b241e; border-radius: 2px; }
+[data-theme="reaper-green"] aside,
+[data-theme="reaper-pine"] aside { border: 1px solid var(--rule); }
