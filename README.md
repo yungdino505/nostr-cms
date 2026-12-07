@@ -90,10 +90,14 @@ should not have to read Nostr.
 
 Six skins over one markup, chosen with `?theme=`:
 
-`press` (warm paper, serif) · `studio` (dark, mono labels) · `tape` (70s cream/rust) ·
+**Default: `press-green`** — warm paper, serif, bottle-green accent.
+
+`press` (same, rust accent) · `studio` (dark, mono labels) · `tape` (70s cream/rust) ·
 `liner` (Swiss, black rules) · `cutting` (deep blue, rounded) · `broadside` (newspaper).
 
-They are token sets in `public/theme.css` (`--bg`, `--ink`, `--accent`, fonts, radius). Adding
+They are token sets in `public/theme.css` (`--bg`, `--ink`, `--accent`, `--danger`, fonts,
+radius). `--danger` exists so an error never looks like an action: button colour and error
+colour are separate tokens on purpose. Adding
 one means adding a block; nothing in the page or the server knows which theme is on.
 
 ## Publishing is hard to do by accident

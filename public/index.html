@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="press-green">
   <head>
     <meta charset="utf-8" />
     <title>nostr-cms — compose</title>
@@ -18,8 +18,8 @@
               background: var(--field-bg); border: 1px solid var(--field-border); border-radius: var(--radius); }
       textarea { min-height: 7rem; resize: vertical; }
       input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-      .bad { border-color: var(--accent) !important; }
-      .error { color: var(--accent); font-size: 0.85rem; margin-top: 0.3rem; }
+      .bad { border-color: var(--danger) !important; }
+      .error { color: var(--danger); font-size: 0.85rem; margin-top: 0.3rem; }
       button { font: inherit; font-family: var(--font-label); padding: 0.65rem 1.1rem; cursor: pointer;
               background: var(--btn-bg); color: var(--btn-ink); border: 1px solid var(--btn-bg);
               border-radius: var(--radius); box-shadow: var(--shadow); }
@@ -124,9 +124,13 @@
         statusEl.appendChild(list);
         if (currentId) {
           const publishBtn = el("button", { type: "button", textContent: "Publish to " + relaysLabel() });
-          publishBtn.style.marginTop = "0.75rem";
+          publishBtn.style.marginTop = "0.85rem";
           publishBtn.addEventListener("click", () => publish(currentId, publishBtn));
           statusEl.appendChild(publishBtn);
+          statusEl.appendChild(
+            el("div", { className: "hint", style: "margin-top:0.4rem" },
+              "Signed by your account and public the moment it is sent. It cannot be unsent."),
+          );
         }
 
         const details = el("details");

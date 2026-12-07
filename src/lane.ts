@@ -63,9 +63,15 @@ export const podcastEpisode: Lane = {
       label: "Podcast GUID",
       kind: "uuid",
       required: true,
-      hint: "Podcasting 2.0 feed GUID — the brand's identity in NIP-73",
+      hint: "The show's id from the RSS feed — set once, never changes",
     },
-    { key: "itemGuid", label: "Episode GUID", kind: "uuid", required: true },
+    {
+      key: "itemGuid",
+      label: "Episode GUID",
+      kind: "uuid",
+      required: true,
+      hint: "This episode's id from the feed — it is how comments find the episode",
+    },
     {
       key: "audioUrl",
       label: "Audio URL",

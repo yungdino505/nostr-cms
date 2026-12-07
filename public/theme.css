@@ -7,6 +7,7 @@
   --muted: #6b6b6b;
   --rule: #dcdcdc;
   --accent: #b3261e;
+  --danger: #a4262c;
   --field-bg: #ffffff;
   --field-border: #c9c9c9;
   --radius: 4px;
@@ -28,6 +29,7 @@
   --muted: #6d6355;
   --rule: #d9cfbe;
   --accent: #8c2f0d;
+  --danger: #a3201c;
   --field-bg: #fffdf8;
   --field-border: #cfc3ae;
   --radius: 0px;
@@ -46,6 +48,7 @@
   --muted: #8d8b86;
   --rule: #2a2d33;
   --accent: #e8b04b;
+  --danger: #e2604a;
   --field-bg: #121418;
   --field-border: #31353c;
   --radius: 6px;
@@ -64,6 +67,7 @@
   --muted: #7a6544;
   --rule: #d9c293;
   --accent: #b5502a;
+  --danger: #9d1f14;
   --field-bg: #fdf6e3;
   --field-border: #cbb185;
   --radius: 10px;
@@ -82,6 +86,7 @@
   --muted: #666666;
   --rule: #000000;
   --accent: #000000;
+  --danger: #a4262c;
   --field-bg: #ffffff;
   --field-border: #000000;
   --radius: 0px;
@@ -101,6 +106,7 @@
   --muted: #8fa3b5;
   --rule: #2b3746;
   --accent: #4fb3d9;
+  --danger: #ff7a6b;
   --field-bg: #16202a;
   --field-border: #33445a;
   --radius: 12px;
@@ -120,6 +126,7 @@
   --muted: #5a5a5a;
   --rule: #101010;
   --accent: #c1121f;
+  --danger: #c1121f;
   --field-bg: #ffffff;
   --field-border: #101010;
   --radius: 0px;
@@ -130,4 +137,24 @@
   --label-spacing: 0.1em;
   --btn-bg: #c1121f;
   --btn-ink: #ffffff;
+}
+
+/* 7. Press Room, green — the editorial skin with the brand in bottle green.
+   Danger stays red: an error must never be coloured like an action button. */
+[data-theme="press-green"] {
+  --bg: #f6f1e7;
+  --panel: #fbf7ef;
+  --ink: #1c241d;
+  --muted: #5f6a5e;
+  --rule: #d3d8c9;
+  --accent: #1f4d3a;
+  --danger: #a3201c;
+  --field-bg: #fffdf8;
+  --field-border: #c6cdb9;
+  --radius: 0px;
+  --font-body: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --font-display: Georgia, serif;
+  --font-label: "Iowan Old Style", Georgia, serif;
+  --btn-bg: #1f4d3a;
+  --btn-ink: #f7f3e8;
 }
