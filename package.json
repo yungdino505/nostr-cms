@@ -1,0 +1,10 @@
+{
+  "name": "nostr-cms",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Nostr publishing CMS — V2 (amy wrapper). See docs/DESIGN.md/docs/DESIGN.md",
+  "scripts": {
+    "sign-fixture": "bun run scripts/sign-fixture.ts"
+  }
+}

@@ -1,0 +1,98 @@
+// The one seam between this app and amy.
+//
+// Every call to amy goes through here. Nothing else in the codebase spawns a process.
+//
+// Windows notes that are load-bearing:
+//   - We do NOT use bin\amy.bat. The .bat runs
+//       java -Djava.awt.headless=true -cp "<root>\lib\*" com.vitorpamplona.amethyst.cli.MainKt %*
+//     and `%*` re-parses every argument through cmd.exe, which mangles JSON in --tags.
+//     Instead we invoke the bundled java.exe directly with an argv array: no shell, no quoting.
+//   - amy writes the JSON contract to stdout and JVM warnings (--enable-native-access) to
+//     stderr. Never treat non-empty stderr as failure. Trust the exit code.
+//   - Exit codes are contractual: 0 ok, 1 error, 2 bad args, 124 timeout.
+
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+export const AMY_VERSION = "1.22.0";
+
+export interface AmyResult {
+  code: number;
+  /** Parsed stdout JSON (amy --json emits one JSON object per success). */
+  json: unknown | null;
+  stdout: string;
+  stderr: string;
+}
+
+export interface AmyOptions {
+  /** Account name from `~/.amy/<account>`. Required for anything that signs. */
+  account?: string;
+  /** argv after the global flags, e.g. ["event", "--kind", "30023", ...]. */
+  argv: string[];
+  /** Written to the child's stdin (e.g. a signed event for `publish`). */
+  stdin?: string;
+  /** Extra global flags, e.g. ["--secret-backend", "ncryptsec"]. */
+  flags?: string[];
+}
+
+function amyRoot(): string {
+  const fromEnv = process.env.AMY_ROOT;
+  const root = fromEnv ?? join(import.meta.dir, "..", "vendor", "amy", AMY_VERSION);
+  if (!existsSync(join(root, "lib"))) {
+    throw new Error(
+      `amy ${AMY_VERSION} not found at ${root}. ` +
+        `Download amy-${AMY_VERSION}-windows-x64.zip and unzip it there (see README).`,
+    );
+  }
+  return root;
+}
+
+export async function runAmy(opts: AmyOptions): Promise<AmyResult> {
+  const root = amyRoot();
+  const java = join(root, "runtime", "bin", "java.exe");
+  if (!existsSync(java)) throw new Error(`bundled JVM missing: ${java}`);
+
+  const globalFlags = ["--json", ...(opts.flags ?? [])];
+  if (opts.account) globalFlags.push("--account", opts.account);
+
+  const cmd = [
+    java,
+    "-Djava.awt.headless=true",
+    "-cp",
+    join(root, "lib", "*"),
+    "com.vitorpamplona.amethyst.cli.MainKt",
+    // Global flags come before the verb. This order is not cosmetic.
+    ...globalFlags,
+    ...opts.argv,
+  ];
+
+  const proc = Bun.spawn({
+    cmd,
+    stdin: opts.stdin === undefined ? "ignore" : new TextEncoder().encode(opts.stdin),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+
+  return { code, stdout, stderr, json: parseJson(stdout) };
+}
+
+/** amy --json prints one JSON object; ignore anything else on stdout. */
+function parseJson(stdout: string): unknown | null {
+  const lines = stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!;
+    if (!line.startsWith("{") && !line.startsWith("[")) continue;
+    try {
+      return JSON.parse(line);
+    } catch {
+      // keep looking
+    }
+  }
+  return null;
+}

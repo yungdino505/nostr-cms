@@ -1,0 +1,70 @@
+# nostr-cms
+
+A Nostr publishing CMS for one brand: outbox-shaped, not a feed client. Drafts live in one
+SQLite file; signed events are build artifacts; publishing is delegated to the **amy** CLI
+(Amethyst's command-line client).
+
+Working document: `docs/DESIGN.md`
+Read it before changing direction — it holds the decisions and the reasons.
+
+## Status
+
+- **T0 — pin the binary.** Done. amy **1.22.0**, windows-x64, vendored at
+  `vendor/amy/1.22.0/` (gitignored; see [Fetching amy](#fetching-amy)).
+- **T1 — sign a fixture offline.** Done. `bun run sign-fixture` signs a kind 30023 with NIP-73
+  `i` tags and checks it with `amy verify`.
+
+Nothing else exists yet: no server, no form, no SQLite, no bunker pairing.
+
+## Fetching amy
+
+The binary is not in git (144 MB). To restore it:
+
+```powershell
+# https://github.com/vitorpamplona/amethyst/releases  → v1.22.0
+curl -L -o "$env:TEMP\amy.zip" `
+  "https://github.com/vitorpamplona/amethyst/releases/download/v1.22.0/amy-1.22.0-windows-x64.zip"
+mkdir vendor\amy\1.22.0
+tar -xf "$env:TEMP\amy.zip" -C vendor\amy\1.22.0 --strip-components=1
+vendor\amy\1.22.0\bin\amy.bat --help
+```
+
+Or set `AMY_ROOT` to a checkout elsewhere; `src/amyRunner.ts` honours it. Do not put amy on
+PATH — pinning is the point (decision 11: bump, run the fixture, commit).
+
+## Running
+
+```powershell
+bun install                 # no deps yet; keeps the lockfile honest
+bun run sign-fixture        # T1 acceptance check
+```
+
+Expected output ends with:
+
+```
+verify:  {"valid":true,"id_ok":true,"signature_ok":true}
+PASS  signed offline, tags intact, signature verified
+```
+
+## Two things worth knowing before editing
+
+**Never call amy anywhere but `src/amyRunner.ts`.** It is the single seam (AGENTS.md rule 5).
+It invokes the bundled JVM directly — not `bin\amy.bat` — because the `.bat` passes `%*`
+through cmd.exe, which mangles the JSON in `--tags`. An argv array never touches a shell, so
+quoting is a non-problem. This is a correction to the V2 handoff's "spawn `bin\amy.bat`
+through a shell" line: verified on this machine, direct JVM is both simpler and correct.
+
+**Never parse amy's human-readable output.** `--json` only (rule 6). amy prints
+`WARNING: … --enable-native-access` to stderr on every start; stderr being non-empty means
+nothing. Trust the exit code: 0 ok · 1 error · 2 bad args · 124 timeout.
+
+## The fixture account
+
+`bun run sign-fixture` uses a throwaway account, `fixture-test`, with the `plaintext` secret
+backend, created in `%USERPROFILE%\.amy\fixture-test\`. It exists only to sign offline
+fixtures and is **never** the publishing account (that one pairs a NIP-46 bunker, no key on
+this machine — decision 6). Remove it with:
+
+```powershell
+vendor\amy\1.22.0\bin\amy.bat --account fixture-test logoff --yes
+```
