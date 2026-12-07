@@ -13,6 +13,10 @@ Read it before changing direction — it holds the decisions and the reasons.
   `vendor/amy/1.22.0/` (gitignored; see [Fetching amy](#fetching-amy)).
 - **T1 — sign a fixture offline.** Done. `bun run sign-fixture` signs a kind 30023 with NIP-73
   `i` tags and checks it with `amy verify`.
+- **T2 — the lane validator.** Done. `src/lane.ts` holds `podcastEpisode` as data (fields,
+  tag rules, conventions version); `src/publish.ts` validates before signing, so a bad draft
+  never spawns a process. `bun test` covers it — including that the runner is called **zero**
+  times for a bad draft.
 
 Nothing else exists yet: no server, no form, no SQLite, no bunker pairing.
 
@@ -36,7 +40,9 @@ PATH — pinning is the point (decision 11: bump, run the fixture, commit).
 
 ```powershell
 bun install                 # no deps yet; keeps the lockfile honest
+bun test                    # validator + the "nothing reaches amy" guarantee
 bun run sign-fixture        # T1 acceptance check
+bun run sign-draft          # T1 + T2 end to end: lane -> amy -> verify
 ```
 
 Expected output ends with:
