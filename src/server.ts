@@ -58,6 +58,12 @@ export function createApp(options: AppOptions = {}) {
         });
       }
 
+      if (req.method === "GET" && path === "/theme.css") {
+        return new Response(Bun.file(new URL("../public/theme.css", import.meta.url)), {
+          headers: { "content-type": "text/css; charset=utf-8" },
+        });
+      }
+
       if (req.method === "GET" && path === "/api/feed") {
         const feed = options.feed !== undefined ? options.feed : await loadFeed();
         return feed

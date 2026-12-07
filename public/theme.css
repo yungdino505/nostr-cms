@@ -1,0 +1,133 @@
+/* Themes are tokens, not forks: same markup, six skins. Pick one with ?theme=<name>, and the
+   page sets data-theme. When one is chosen, its block becomes the default in :root. */
+:root {
+  --bg: #ffffff;
+  --panel: #ffffff;
+  --ink: #1a1a1a;
+  --muted: #6b6b6b;
+  --rule: #dcdcdc;
+  --accent: #b3261e;
+  --field-bg: #ffffff;
+  --field-border: #c9c9c9;
+  --radius: 4px;
+  --font-body: system-ui, -apple-system, Segoe UI, sans-serif;
+  --font-display: var(--font-body);
+  --font-label: var(--font-body);
+  --label-transform: none;
+  --label-spacing: 0;
+  --btn-bg: #1a1a1a;
+  --btn-ink: #ffffff;
+  --shadow: none;
+}
+
+/* 1. Press Room — warm paper, editorial serif, hairline rules. */
+[data-theme="press"] {
+  --bg: #f6f1e7;
+  --panel: #fbf7ef;
+  --ink: #221d16;
+  --muted: #6d6355;
+  --rule: #d9cfbe;
+  --accent: #8c2f0d;
+  --field-bg: #fffdf8;
+  --field-border: #cfc3ae;
+  --radius: 0px;
+  --font-body: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --font-display: Georgia, serif;
+  --font-label: "Iowan Old Style", Georgia, serif;
+  --btn-bg: #8c2f0d;
+  --btn-ink: #fbf7ef;
+}
+
+/* 2. Studio — dark, warm accent, mono labels. */
+[data-theme="studio"] {
+  --bg: #0e0f11;
+  --panel: #16181c;
+  --ink: #e8e6e1;
+  --muted: #8d8b86;
+  --rule: #2a2d33;
+  --accent: #e8b04b;
+  --field-bg: #121418;
+  --field-border: #31353c;
+  --radius: 6px;
+  --font-label: ui-monospace, "SF Mono", Consolas, monospace;
+  --label-transform: uppercase;
+  --label-spacing: 0.08em;
+  --btn-bg: #e8b04b;
+  --btn-ink: #14161a;
+}
+
+/* 3. Tape Deck — 70s cream and rust, chunky. */
+[data-theme="tape"] {
+  --bg: #f4e7c5;
+  --panel: #f9f0d8;
+  --ink: #2f2415;
+  --muted: #7a6544;
+  --rule: #d9c293;
+  --accent: #b5502a;
+  --field-bg: #fdf6e3;
+  --field-border: #cbb185;
+  --radius: 10px;
+  --font-body: "Trebuchet MS", Verdana, sans-serif;
+  --font-display: "Trebuchet MS", Verdana, sans-serif;
+  --btn-bg: #b5502a;
+  --btn-ink: #fdf6e3;
+  --shadow: 3px 3px 0 #2f2415;
+}
+
+/* 4. Liner Notes — Swiss, tight, black rules, uppercase labels. */
+[data-theme="liner"] {
+  --bg: #ffffff;
+  --panel: #ffffff;
+  --ink: #000000;
+  --muted: #666666;
+  --rule: #000000;
+  --accent: #000000;
+  --field-bg: #ffffff;
+  --field-border: #000000;
+  --radius: 0px;
+  --font-body: "Helvetica Neue", Arial, sans-serif;
+  --font-label: "Helvetica Neue", Arial, sans-serif;
+  --label-transform: uppercase;
+  --label-spacing: 0.12em;
+  --btn-bg: #000000;
+  --btn-ink: #ffffff;
+}
+
+/* 5. Cutting Room — deep blue-grey, rounded, soft. */
+[data-theme="cutting"] {
+  --bg: #131a22;
+  --panel: #1a232e;
+  --ink: #e6edf3;
+  --muted: #8fa3b5;
+  --rule: #2b3746;
+  --accent: #4fb3d9;
+  --field-bg: #16202a;
+  --field-border: #33445a;
+  --radius: 12px;
+  --font-label: ui-monospace, "SF Mono", Consolas, monospace;
+  --label-transform: uppercase;
+  --label-spacing: 0.06em;
+  --btn-bg: #4fb3d9;
+  --btn-ink: #0d1218;
+  --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+/* 6. Broadside — newspaper, heavy display, red accent. */
+[data-theme="broadside"] {
+  --bg: #fbfaf7;
+  --panel: #ffffff;
+  --ink: #101010;
+  --muted: #5a5a5a;
+  --rule: #101010;
+  --accent: #c1121f;
+  --field-bg: #ffffff;
+  --field-border: #101010;
+  --radius: 0px;
+  --font-body: "Georgia", serif;
+  --font-display: Impact, "Haettenschweiler", "Arial Narrow Bold", sans-serif;
+  --font-label: "Arial Narrow", Arial, sans-serif;
+  --label-transform: uppercase;
+  --label-spacing: 0.1em;
+  --btn-bg: #c1121f;
+  --btn-ink: #ffffff;
+}

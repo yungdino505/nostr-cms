@@ -3,24 +3,44 @@
   <head>
     <meta charset="utf-8" />
     <title>nostr-cms — compose</title>
+    <link rel="stylesheet" href="/theme.css" />
     <style>
-      :root { color-scheme: light dark; }
-      body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
-      h1 { font-size: 1.25rem; }
-      label { display: block; margin: 1rem 0 0.25rem; font-weight: 600; }
-      .hint { font-weight: 400; opacity: 0.65; font-size: 0.85rem; }
-      input, textarea { width: 100%; padding: 0.5rem; font: inherit; box-sizing: border-box; }
-      textarea { min-height: 7rem; }
-      .error { color: #b3261e; font-size: 0.85rem; margin-top: 0.25rem; }
-      .bad { outline: 2px solid #b3261e; }
-      button { margin-top: 1.5rem; padding: 0.6rem 1.2rem; font: inherit; }
-      table { width: 100%; border-collapse: collapse; margin-top: 2rem; font-size: 0.9rem; }
-      th, td { text-align: left; padding: 0.4rem; border-bottom: 1px solid #8883; }
-      aside { margin-top: 1rem; padding: 0.75rem; border: 1px solid #8884; border-radius: 6px; }
-      code { font-size: 0.85rem; }
+      * { box-sizing: border-box; }
+      body { background: var(--bg); color: var(--ink); font: 16px/1.55 var(--font-body); margin: 0; }
+      main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+      h1 { font-family: var(--font-display); font-size: 1.6rem; margin: 0 0 0.25rem; letter-spacing: -0.01em; }
+      h2 { font-family: var(--font-display); font-size: 1.05rem; margin: 2.75rem 0 0.5rem; }
+      .meta { color: var(--muted); font-size: 0.85rem; margin: 0 0 1.5rem; }
+      label { display: block; margin: 1.1rem 0 0.3rem; font-family: var(--font-label); font-size: 0.82rem;
+              font-weight: 600; text-transform: var(--label-transform); letter-spacing: var(--label-spacing); }
+      .hint { font-weight: 400; opacity: 0.7; text-transform: none; letter-spacing: 0; font-family: var(--font-body); }
+      input, textarea { width: 100%; padding: 0.6rem 0.7rem; font: inherit; color: var(--ink);
+              background: var(--field-bg); border: 1px solid var(--field-border); border-radius: var(--radius); }
+      textarea { min-height: 7rem; resize: vertical; }
+      input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .bad { border-color: var(--accent) !important; }
+      .error { color: var(--accent); font-size: 0.85rem; margin-top: 0.3rem; }
+      button { font: inherit; font-family: var(--font-label); padding: 0.65rem 1.1rem; cursor: pointer;
+              background: var(--btn-bg); color: var(--btn-ink); border: 1px solid var(--btn-bg);
+              border-radius: var(--radius); box-shadow: var(--shadow); }
+      button:disabled { opacity: 0.6; cursor: default; }
+      aside { margin-top: 1.25rem; padding: 1rem 1.1rem; background: var(--panel);
+              border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow); }
+      aside ul { margin: 0.6rem 0; padding-left: 1.1rem; }
+      aside li { margin: 0.15rem 0; }
+      table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.9rem; }
+      th { text-align: left; font-family: var(--font-label); font-size: 0.75rem; text-transform: uppercase;
+           letter-spacing: 0.08em; color: var(--muted); border-bottom: 1px solid var(--rule); padding: 0.5rem 0.4rem; }
+      td { padding: 0.55rem 0.4rem; border-bottom: 1px solid var(--rule); }
+      td .hint { display: block; }
+      code, pre { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; }
+      details summary { cursor: pointer; }
+      .row-actions { text-align: right; }
+      .row-actions button { padding: 0.35rem 0.75rem; font-size: 0.8rem; }
     </style>
   </head>
   <body>
+    <main>
     <h1 id="lane-title">Compose</h1>
     <p class="hint" id="lane-meta"></p>
 
@@ -39,7 +59,13 @@
       <tbody id="drafts"></tbody>
     </table>
 
+    </main>
+
     <script>
+      // Wallpaper, not architecture: any theme can be swapped without touching logic.
+      const theme = new URLSearchParams(location.search).get("theme");
+      if (theme) document.documentElement.dataset.theme = theme;
+
       // Plain JS. No build step, no framework, and no validation logic: the server decides
       // what is valid, this only renders what it says (AGENTS.md rule 3).
       const fieldsEl = document.getElementById("fields");

@@ -86,6 +86,16 @@ PASS  signed offline, tags intact, signature verified
 `<details>`. If you add a tag rule, add its `plain` text too — a person checking a publish
 should not have to read Nostr.
 
+## Themes
+
+Six skins over one markup, chosen with `?theme=`:
+
+`press` (warm paper, serif) · `studio` (dark, mono labels) · `tape` (70s cream/rust) ·
+`liner` (Swiss, black rules) · `cutting` (deep blue, rounded) · `broadside` (newspaper).
+
+They are token sets in `public/theme.css` (`--bg`, `--ink`, `--accent`, fonts, radius). Adding
+one means adding a block; nothing in the page or the server knows which theme is on.
+
 ## Publishing is hard to do by accident
 
 Three things stop a stray request from putting an event on a relay: the route requires
