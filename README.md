@@ -22,7 +22,11 @@ Read it before changing direction — it holds the decisions and the reasons.
   reports `published_to` / `rejected_by` per relay, then fetches it back by id. Live event:
   `1223b204…` on `relay.primal.net` and `nos.lol`.
 
-Nothing else exists yet: no server, no form, no SQLite, no bunker pairing.
+- **T5 — drafts, server, form.** Done. `bun run dev` serves a compose form on
+  `127.0.0.1:8787`; POST a draft, it validates, persists to SQLite and reloads. The form is
+  generated from `GET /api/lane` — no field list is duplicated in HTML.
+
+Nothing else exists yet: no bunker pairing, and nothing in the UI can sign or publish (T6).
 
 ## amy 1.22.0 quirks found in use
 
@@ -58,6 +62,7 @@ bun test                    # validator + the "nothing reaches amy" guarantee
 bun run sign-fixture        # T1 acceptance check
 bun run sign-draft          # T1 + T2 end to end: lane -> amy -> verify
 bun run publish-test        # T3: publishes to a real relay (idempotent; --new to mint another)
+bun run dev                 # T5: server + compose form on http://127.0.0.1:8787
 ```
 
 Expected output ends with:

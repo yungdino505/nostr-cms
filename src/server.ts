@@ -1,0 +1,114 @@
+// The local server. Bound to 127.0.0.1 on purpose (V2 decision 1): no ports, no TLS, no
+// daemon reachable from anywhere but this machine.
+//
+// Routes:
+//   GET  /                 the compose form (plain HTML, no build step)
+//   GET  /api/lane         the lane, so the form is generated from data rather than copied
+//   GET  /api/drafts       recent drafts
+//   POST /api/drafts       validate + save; 400 with per-field errors when invalid
+//   GET  /api/drafts/:id   one draft
+//   DEL  /api/drafts/:id   remove one draft
+//
+// The route that signs and publishes arrives in T6; nothing here knows about amy.
+
+import { podcastEpisode, prepare, type Draft } from "./lane";
+import { deleteDraft, getDraft, listDrafts, openDb, saveDraft, type Db } from "./db";
+
+const LANE = podcastEpisode;
+const KIND = 30023; // the long-form companion; kind 1 arrives with the publish flow
+
+export interface AppOptions {
+  dbPath?: string;
+  port?: number;
+}
+
+export function createApp(options: AppOptions = {}) {
+  const db: Db = openDb(options.dbPath ?? "out/nostr-cms.db");
+
+  const server = Bun.serve({
+    port: options.port ?? 8787,
+    hostname: "127.0.0.1",
+    async fetch(req) {
+      const url = new URL(req.url);
+      const path = url.pathname;
+
+      if (req.method === "GET" && (path === "/" || path === "/index.html")) {
+        return new Response(Bun.file(new URL("../public/index.html", import.meta.url)), {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      }
+
+      if (req.method === "GET" && path === "/api/lane") {
+        return json({
+          id: LANE.id,
+          title: LANE.title,
+          conventionsVersion: LANE.conventionsVersion,
+          kinds: LANE.kinds,
+          fields: LANE.fields,
+          tags: LANE.tags,
+        });
+      }
+
+      if (path === "/api/drafts") {
+        if (req.method === "GET") return json({ drafts: listDrafts(db) });
+
+        if (req.method === "POST") {
+          let body: { id?: string; fields?: Draft };
+          try {
+            body = (await req.json()) as { id?: string; fields?: Draft };
+          } catch {
+            return json({ ok: false, errors: [{ where: "body", message: "expected JSON" }] }, 400);
+          }
+
+          const fields = body.fields ?? {};
+          const checked = prepare(LANE, fields, KIND);
+          if (!checked.ok) return json({ ok: false, errors: checked.errors }, 400);
+
+          const row = saveDraft(db, {
+            id: body.id,
+            lane: LANE.id,
+            conventions: LANE.conventionsVersion,
+            fields,
+          });
+          return json({ ok: true, draft: row, preview: { kind: KIND, tags: checked.tags } }, 201);
+        }
+      }
+
+      const match = path.match(/^\/api\/drafts\/([\w-]+)$/);
+      if (match) {
+        const id = match[1]!;
+        if (req.method === "GET") {
+          const row = getDraft(db, id);
+          return row ? json({ draft: row }) : json({ error: "not_found" }, 404);
+        }
+        if (req.method === "DELETE") {
+          return deleteDraft(db, id) ? json({ ok: true }) : json({ error: "not_found" }, 404);
+        }
+      }
+
+      return json({ error: "not_found" }, 404);
+    },
+  });
+
+  return {
+    server,
+    db,
+    lane: LANE,
+    close: () => {
+      server.stop(true);
+      db.close();
+    },
+  };
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body, null, 2), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8" },
+  });
+}
+
+if (import.meta.main) {
+  const app = createApp({ dbPath: process.env.NOSTR_CMS_DB ?? "out/nostr-cms.db" });
+  console.log(`nostr-cms on ${app.server.url}  (db: ${process.env.NOSTR_CMS_DB ?? "out/nostr-cms.db"})`);
+}

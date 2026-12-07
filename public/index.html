@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>nostr-cms — compose</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+      h1 { font-size: 1.25rem; }
+      label { display: block; margin: 1rem 0 0.25rem; font-weight: 600; }
+      .hint { font-weight: 400; opacity: 0.65; font-size: 0.85rem; }
+      input, textarea { width: 100%; padding: 0.5rem; font: inherit; box-sizing: border-box; }
+      textarea { min-height: 7rem; }
+      .error { color: #b3261e; font-size: 0.85rem; margin-top: 0.25rem; }
+      .bad { outline: 2px solid #b3261e; }
+      button { margin-top: 1.5rem; padding: 0.6rem 1.2rem; font: inherit; }
+      table { width: 100%; border-collapse: collapse; margin-top: 2rem; font-size: 0.9rem; }
+      th, td { text-align: left; padding: 0.4rem; border-bottom: 1px solid #8883; }
+      aside { margin-top: 1rem; padding: 0.75rem; border: 1px solid #8884; border-radius: 6px; }
+      code { font-size: 0.85rem; }
+    </style>
+  </head>
+  <body>
+    <h1 id="lane-title">Compose</h1>
+    <p class="hint" id="lane-meta"></p>
+
+    <form id="form" novalidate>
+      <div id="fields"></div>
+      <button type="submit">Save draft</button>
+    </form>
+
+    <aside id="status" hidden></aside>
+
+    <h1 style="margin-top: 2.5rem">Drafts</h1>
+    <table>
+      <thead>
+        <tr><th>Title</th><th>Episode GUID</th><th>Updated</th><th></th></tr>
+      </thead>
+      <tbody id="drafts"></tbody>
+    </table>
+
+    <script>
+      // Plain JS. No build step, no framework, and no validation logic: the server decides
+      // what is valid, this only renders what it says (AGENTS.md rule 3).
+      const fieldsEl = document.getElementById("fields");
+      const statusEl = document.getElementById("status");
+      const draftsEl = document.getElementById("drafts");
+      const form = document.getElementById("form");
+      let lane = null;
+      let currentId = null;
+
+      function el(tag, props = {}, text) {
+        const node = document.createElement(tag);
+        Object.assign(node, props);
+        if (text !== undefined) node.textContent = text;
+        return node;
+      }
+
+      function showStatus(html, ok) {
+        statusEl.hidden = false;
+        statusEl.innerHTML = html;
+        statusEl.style.borderColor = ok ? "#2e7d32" : "#b3261e";
+      }
+
+      function clearErrors() {
+        for (const node of fieldsEl.querySelectorAll(".error")) node.remove();
+        for (const node of fieldsEl.querySelectorAll(".bad")) node.classList.remove("bad");
+      }
+
+      function renderErrors(errors) {
+        clearErrors();
+        for (const err of errors) {
+          const input = document.getElementById("f-" + err.where);
+          const msg = el("div", { className: "error" }, err.message);
+          if (input) {
+            input.classList.add("bad");
+            input.closest("div").appendChild(msg);
+          } else {
+            fieldsEl.appendChild(el("div", { className: "error" }, `[${err.where}] ${err.message}`));
+          }
+        }
+        statusEl.hidden = true;
+      }
+
+      function renderLane() {
+        document.getElementById("lane-title").textContent = `Compose — ${lane.title}`;
+        document.getElementById("lane-meta").textContent =
+          `lane ${lane.id} · conventions v${lane.conventionsVersion} · kinds ${lane.kinds.join(", ")}`;
+        fieldsEl.innerHTML = "";
+        for (const field of lane.fields) {
+          const wrap = el("div");
+          const label = el("label", { htmlFor: "f-" + field.key }, field.label);
+          if (!field.required) label.appendChild(el("span", { className: "hint" }, " (optional)"));
+          if (field.hint) label.appendChild(el("span", { className: "hint" }, " — " + field.hint));
+          wrap.appendChild(label);
+          const input = field.kind === "longtext"
+            ? el("textarea", { id: "f-" + field.key, name: field.key })
+            : el("input", { id: "f-" + field.key, name: field.key, type: field.kind === "url" ? "url" : "text" });
+          wrap.appendChild(input);
+          fieldsEl.appendChild(wrap);
+        }
+      }
+
+      function values() {
+        const out = {};
+        for (const field of lane.fields) {
+          const input = document.getElementById("f-" + field.key);
+          if (input) out[field.key] = input.value;
+        }
+        return out;
+      }
+
+      function fill(fields) {
+        for (const field of lane.fields) {
+          const input = document.getElementById("f-" + field.key);
+          if (input) input.value = fields[field.key] ?? "";
+        }
+      }
+
+      async function loadDrafts() {
+        const res = await fetch("/api/drafts");
+        const { drafts } = await res.json();
+        draftsEl.innerHTML = "";
+        for (const d of drafts) {
+          const tr = el("tr");
+          const title = d.fields.title || "(untitled)";
+          tr.appendChild(el("td", {}, title));
+          tr.appendChild(el("td", { className: "hint" }, d.fields.itemGuid || "—"));
+          tr.appendChild(el("td", { className: "hint" }, new Date(d.updated_at).toLocaleString()));
+          const actions = el("td");
+          const open = el("button", { type: "button", textContent: "Open" });
+          open.addEventListener("click", () => {
+            currentId = d.id;
+            fill(d.fields);
+            showStatus(`editing <code>${d.id}</code>`, true);
+          });
+          actions.appendChild(open);
+          tr.appendChild(actions);
+          draftsEl.appendChild(tr);
+        }
+        if (!drafts.length) {
+          const tr = el("tr");
+          tr.appendChild(el("td", { className: "hint", colSpan: 4 }, "No drafts yet."));
+          draftsEl.appendChild(tr);
+        }
+      }
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const res = await fetch("/api/drafts", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: currentId ?? undefined, fields: values() }),
+        });
+        const payload = await res.json();
+        if (!res.ok) {
+          renderErrors(payload.errors || [{ where: "form", message: "unknown error" }]);
+          return;
+        }
+        clearErrors();
+        currentId = payload.draft.id;
+        showStatus(
+          `saved <code>${payload.draft.id}</code> — would sign kind ${payload.preview.kind} with tags ` +
+            `<code>${payload.preview.tags.map((t) => t[0]).join(" ")}</code>`,
+          true,
+        );
+        await loadDrafts();
+      });
+
+      (async () => {
+        lane = await (await fetch("/api/lane")).json();
+        renderLane();
+        await loadDrafts();
+      })();
+    </script>
+  </body>
+</html>
