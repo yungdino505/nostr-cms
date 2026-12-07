@@ -10,6 +10,7 @@
     "sign-draft": "bun run scripts/sign-draft.ts",
     "publish-test": "bun run scripts/publish-test.ts",
     "dev": "bun run src/server.ts",
-    "start": "bun run src/server.ts"
+    "start": "bun run src/server.ts",
+    "feed": "bun run scripts/feed.ts"
   }
 }

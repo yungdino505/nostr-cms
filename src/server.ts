@@ -12,6 +12,8 @@
 // The route that signs and publishes arrives in T6; nothing here knows about amy.
 
 import { podcastEpisode, prepare, type Draft } from "./lane";
+import { config } from "./config";
+import { fetchFeed, type Feed } from "./feed";
 import { deleteDraft, getDraft, listDrafts, openDb, saveDraft, type Db } from "./db";
 
 const LANE = podcastEpisode;
@@ -20,6 +22,8 @@ const KIND = 30023; // the long-form companion; kind 1 arrives with the publish 
 export interface AppOptions {
   dbPath?: string;
   port?: number;
+  /** Injected in tests so nothing reaches the network. */
+  feed?: Feed | null;
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -38,6 +42,17 @@ export function createApp(options: AppOptions = {}) {
         });
       }
 
+      if (req.method === "GET" && path === "/api/feed") {
+        const feed = options.feed !== undefined ? options.feed : await loadFeed();
+        return feed
+          ? json({
+              title: feed.title,
+              podcastGuid: feed.podcastGuid,
+              episodes: feed.episodes.map((e) => ({ title: e.title, guid: e.guid, audioUrl: e.audioUrl })),
+            })
+          : json({ error: "feed_unavailable" }, 502);
+      }
+
       if (req.method === "GET" && path === "/api/lane") {
         return json({
           id: LANE.id,
@@ -46,6 +61,8 @@ export function createApp(options: AppOptions = {}) {
           kinds: LANE.kinds,
           fields: LANE.fields,
           tags: LANE.tags,
+          feedUrl: config.feedUrl,
+          relays: config.relays,
         });
       }
 
@@ -110,6 +127,21 @@ export function createApp(options: AppOptions = {}) {
       db.close();
     },
   };
+}
+
+/** Cached: the feed changes when an episode drops, not per keystroke. */
+let feedCache: { at: number; feed: Feed | null } | null = null;
+
+async function loadFeed(): Promise<Feed | null> {
+  if (feedCache && Date.now() - feedCache.at < 10 * 60 * 1000) return feedCache.feed;
+  try {
+    const feed = await fetchFeed(config.feedUrl);
+    feedCache = { at: Date.now(), feed };
+    return feed;
+  } catch {
+    feedCache = { at: Date.now(), feed: null };
+    return null;
+  }
 }
 
 function json(body: unknown, status = 200): Response {

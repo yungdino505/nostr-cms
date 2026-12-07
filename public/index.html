@@ -184,9 +184,23 @@
         await loadDrafts();
       });
 
+      // The podcast GUID is a fact about the show, not something to retype per draft.
+      async function prefillFromFeed() {
+        try {
+          const feed = await (await fetch("/api/feed")).json();
+          const input = document.getElementById("f-podcastGuid");
+          if (feed.podcastGuid && input && !input.value) input.value = feed.podcastGuid;
+          const meta = document.getElementById("lane-meta");
+          if (feed.title) meta.textContent += ` · feed "${feed.title}" (${feed.episodes.length} episodes)`;
+        } catch {
+          /* the feed is a convenience; the form still works without it */
+        }
+      }
+
       (async () => {
         lane = await (await fetch("/api/lane")).json();
         renderLane();
+        await prefillFromFeed();
         await loadDrafts();
 
         // ?draft=<id> opens a saved draft, including what it would publish.

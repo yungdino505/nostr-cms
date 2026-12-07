@@ -25,7 +25,16 @@ const good: Draft = {
 };
 
 beforeAll(() => {
-  app = createApp({ dbPath: join(dir, "test.db"), port: 0 });
+  // A fake feed: the real one lives on the network and tests should not depend on it.
+  app = createApp({
+    dbPath: join(dir, "test.db"),
+    port: 0,
+    feed: {
+      title: "Hot Wax Club",
+      podcastGuid: "29d75661-fc75-4897-bf1a-1f85008266fb",
+      episodes: [{ title: "Detroit Starter Pack", guid: good.itemGuid, audioUrl: good.audioUrl }],
+    },
+  });
   base = app.server.url.origin;
 });
 
@@ -53,6 +62,12 @@ describe("the form is generated from the lane", () => {
     expect(lane.id).toBe("podcast-episode");
     expect(lane.conventionsVersion).toBe(1);
     expect(lane.fields.map((f: { key: string }) => f.key)).toContain("podcastGuid");
+  });
+
+  test("GET /api/feed hands the form the real podcast guid", async () => {
+    const feed = await (await fetch(`${base}/api/feed`)).json();
+    expect(feed.podcastGuid).toBe("29d75661-fc75-4897-bf1a-1f85008266fb");
+    expect(feed.episodes[0].guid).toBe(good.itemGuid);
   });
 
   test("GET / serves the page", async () => {
