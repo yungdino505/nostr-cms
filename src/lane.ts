@@ -1,11 +1,15 @@
 // A lane is data, not a class hierarchy. Adding a second lane should mean writing another
 // object literal here — never editing the validator. If this file starts to feel like a
 // framework, that is the signal to stop (V2 handoff, open question 3).
+//
+// A lane describes a BUNDLE: the episode facts it is about, plus one or more events that will
+// be published together. Events are independent writing (a note announces, an article carries
+// the bonus material), can be included or excluded individually, and may reference each other
+// — which is why a bundle is built in order rather than looped over.
 
 export interface LaneField {
   key: string;
   label: string;
-  /** What the compose form shows. */
   kind: "text" | "url" | "uuid" | "longtext";
   required: boolean;
   maxLength?: number;
@@ -13,131 +17,212 @@ export interface LaneField {
 }
 
 export interface LaneTag {
-  /** Tag letter: d, i, t, r, title … */
   tag: string;
-  /**
-   * How the value is produced, exactly one of:
-   *   template — "{field}" placeholders filled from the draft
-   *   field    — the draft value, verbatim
-   *   const    — a fixed string
-   */
+  /** One of: template (with {field}), field, const, or addressOf another event. */
   template?: string;
   field?: string;
   const?: string;
+  /** Address of another event in the bundle, e.g. "article" → "30023:<pubkey>:<d>". */
+  addressOf?: string;
   /** Extra tag elements after the value, e.g. the URL on a NIP-73 `i` tag. */
   extra?: (string | { field: string })[];
   required: boolean;
-  /** Only emit for these kinds. Omitted means every kind in the lane. */
-  kinds?: number[];
-  /** Shown when the tag is missing — says what breaks if it is. */
+  /** Depends on the episode: skipped when this event is not attached to the show. */
+  episode?: boolean;
   because?: string;
-  /**
-   * The same tag said in English, for the compose screen ("podcast {podcastGuid}").
-   * Tags are shown to a person, never as JSON, unless they ask for the JSON.
-   */
+  /** The same tag in English, for the compose screen. */
   plain?: string;
+}
+
+export interface EventReference {
+  /** Event id in this lane that gets referenced. */
+  target: string;
+  /** Switch label, e.g. "link the note to the article". */
+  label: string;
+  defaultOn: boolean;
+  tag: "a" | "e";
+}
+
+export interface LaneEvent {
+  id: string;
+  kind: number;
+  label: string;
+  description: string;
+  defaultOn: boolean;
+  /** Build order: lower is signed first (a referenced event must exist first). */
+  order: number;
+  /** Default for "attached to the show". */
+  attachDefault: boolean;
+  fields: LaneField[];
+  tags: LaneTag[];
+  reference?: EventReference;
 }
 
 export interface Lane {
   id: string;
   title: string;
-  /** Bump when tag shape changes, so stored drafts can be re-emitted knowingly. */
   conventionsVersion: number;
-  kinds: number[];
-  fields: LaneField[];
-  tags: LaneTag[];
+  /** Facts about the episode, shared by every event in the bundle. */
+  context: LaneField[];
+  events: LaneEvent[];
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const episodeContext: LaneField[] = [
+  {
+    key: "podcastGuid",
+    label: "Podcast GUID",
+    kind: "uuid",
+    required: true,
+    hint: "The show's id from the RSS feed — set once, never changes",
+  },
+  {
+    key: "itemGuid",
+    label: "Episode GUID",
+    kind: "uuid",
+    required: true,
+    hint: "This episode's id from the feed — it is how comments find the episode",
+  },
+  {
+    key: "audioUrl",
+    label: "Audio URL",
+    kind: "url",
+    required: true,
+    hint: "Existing hosted MP3. No upload in V1.",
+  },
+];
+
+/** Tags every attached event needs to be findable as part of the show. */
+const episodeTags: LaneTag[] = [
+  {
+    tag: "i",
+    template: "podcast:guid:{podcastGuid}",
+    required: true,
+    episode: true,
+    because: "NIP-73 `i` is the spine — without it this is not attached to your podcast",
+    plain: "attached to your podcast {podcastGuid}",
+  },
+  {
+    tag: "i",
+    template: "podcast:item:guid:{itemGuid}",
+    required: true,
+    episode: true,
+    because: "the episode-level id is what Fountain and friends match a comment to",
+    plain: "attached to this episode {itemGuid}",
+  },
+  {
+    tag: "r",
+    template: "{audioUrl}",
+    required: false,
+    episode: true,
+    plain: "links the audio at {audioUrl}",
+  },
+];
+
 export const podcastEpisode: Lane = {
   id: "podcast-episode",
   title: "Podcast episode",
-  conventionsVersion: 1,
-  kinds: [1, 30023],
-  fields: [
-    { key: "title", label: "Episode title", kind: "text", required: true, maxLength: 120 },
-    { key: "body", label: "Show notes", kind: "longtext", required: true },
+  conventionsVersion: 2,
+  context: episodeContext,
+  events: [
     {
-      key: "podcastGuid",
-      label: "Podcast GUID",
-      kind: "uuid",
-      required: true,
-      hint: "The show's id from the RSS feed — set once, never changes",
+      id: "article",
+      kind: 30023,
+      label: "Article",
+      description: "Long-form show notes or bonus material. Addressable, so a later fix is a revision.",
+      defaultOn: true,
+      order: 10,
+      attachDefault: true,
+      fields: [
+        { key: "title", label: "Article title", kind: "text", required: true, maxLength: 120 },
+        { key: "body", label: "Article body", kind: "longtext", required: true },
+      ],
+      tags: [
+        {
+          tag: "d",
+          template: "episode:{itemGuid}",
+          required: true,
+          because: "addressable content needs a `d` so a fix is a revision, not a duplicate",
+          plain: "revision key: {itemGuid}",
+        },
+        { tag: "title", field: "title", required: true, plain: "titled “{title}”" },
+        ...episodeTags,
+      ],
     },
     {
-      key: "itemGuid",
-      label: "Episode GUID",
-      kind: "uuid",
-      required: true,
-      hint: "This episode's id from the feed — it is how comments find the episode",
+      id: "note",
+      kind: 1,
+      label: "Note",
+      description: "The thing people see in their timeline. Short, and what a client will render first.",
+      defaultOn: true,
+      order: 20,
+      attachDefault: true,
+      fields: [
+        { key: "body", label: "Note", kind: "longtext", required: true, maxLength: 1200 },
+      ],
+      reference: { target: "article", label: "link the note to the article", defaultOn: false, tag: "a" },
+      tags: [
+        { tag: "t", const: "hotwax", required: false, plain: "tagged hotwax" },
+        ...episodeTags,
+      ],
     },
-    {
-      key: "audioUrl",
-      label: "Audio URL",
-      kind: "url",
-      required: true,
-      hint: "Existing hosted MP3. No upload in V1.",
-    },
-  ],
-  tags: [
-    {
-      tag: "d",
-      template: "episode:{itemGuid}",
-      required: true,
-      kinds: [30023],
-      because: "addressable content needs a `d` so a fix is a revision, not a duplicate",
-      plain: "revision key for this episode: {itemGuid}",
-    },
-    { tag: "title", field: "title", required: true, plain: "titled “{title}”" },
-    {
-      tag: "i",
-      template: "podcast:guid:{podcastGuid}",
-      required: true,
-      because: "NIP-73 `i` is the spine — without it this is not attached to your podcast",
-      plain: "attached to your podcast {podcastGuid}",
-    },
-    {
-      tag: "i",
-      template: "podcast:item:guid:{itemGuid}",
-      required: true,
-      because: "the episode-level id is what Fountain and friends match a comment to",
-      plain: "attached to this episode {itemGuid}",
-    },
-    { tag: "r", field: "audioUrl", required: true, plain: "audio at {audioUrl}" },
-    { tag: "t", const: "hotwax", required: false, plain: "tagged hotwax" },
   ],
 };
 
 export type Draft = Record<string, string>;
 
-export interface FieldError {
-  /** Field key, or the tag name when the failure is at the tag layer. */
-  where: string;
-  message: string;
+export interface EventDraft {
+  enabled: boolean;
+  /** Attached to the show (emits the `i` tags). */
+  attach: boolean;
+  /** Link to the referenced event, when the lane event offers one. */
+  reference?: boolean;
+  fields: Draft;
 }
 
-export interface Validation {
-  ok: boolean;
+export interface BundleDraft {
+  context: Draft;
+  events: Record<string, EventDraft>;
+}
+
+export interface FieldError {
+  /** Field key, an event id, a tag name, or "bundle". */
+  where: string;
+  message: string;
+  /** Which event the error belongs to, when it is event-scoped. */
+  event?: string;
+}
+
+export interface BuiltEvent {
+  id: string;
+  kind: number;
+  label: string;
+  enabled: boolean;
+  attach: boolean;
+  tags: string[][];
+  /** The tags in English, one line each. */
+  summary: string[];
+  content: string;
   errors: FieldError[];
 }
 
-/** Field-level checks: presence, shape, length. Pure — no I/O, no process. */
-export function validateDraft(lane: Lane, draft: Draft): Validation {
+function checkFields(fields: LaneField[], draft: Draft, eventId?: string): FieldError[] {
   const errors: FieldError[] = [];
-
-  for (const field of lane.fields) {
+  for (const field of fields) {
     const raw = draft[field.key];
     const value = typeof raw === "string" ? raw.trim() : "";
 
     if (!value) {
-      if (field.required) errors.push({ where: field.key, message: `${field.label} is required` });
+      if (field.required)
+        errors.push({ where: field.key, event: eventId, message: `${field.label} is required` });
       continue;
     }
 
     if (field.maxLength && value.length > field.maxLength) {
       errors.push({
         where: field.key,
+        event: eventId,
         message: `${field.label} is ${value.length} characters; the limit is ${field.maxLength}`,
       });
     }
@@ -145,6 +230,7 @@ export function validateDraft(lane: Lane, draft: Draft): Validation {
     if (field.kind === "uuid" && !UUID.test(value)) {
       errors.push({
         where: field.key,
+        event: eventId,
         message: `${field.label} is not a UUID (looks like ${value.slice(0, 12)}…). Podcasting 2.0 GUIDs are UUIDs.`,
       });
     }
@@ -154,85 +240,164 @@ export function validateDraft(lane: Lane, draft: Draft): Validation {
         const url = new URL(value);
         if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("scheme");
       } catch {
-        errors.push({ where: field.key, message: `${field.label} must be an http(s) URL` });
+        errors.push({ where: field.key, event: eventId, message: `${field.label} must be an http(s) URL` });
       }
     }
   }
-
-  return { ok: errors.length === 0, errors };
+  return errors;
 }
 
-/**
- * Render the tag array for one kind. Returns errors rather than throwing, so the compose
- * form can show them next to fields. This is what catches a missing `i` tag before any
- * process is spawned.
- */
-export function buildTags(lane: Lane, draft: Draft, kind: number): { tags: string[][]; errors: FieldError[] } {
-  const errors: FieldError[] = [];
-  const tags: string[][] = [];
-
-  for (const rule of lane.tags) {
-    if (rule.kinds && !rule.kinds.includes(kind)) continue;
-
-    let value: string;
-    if (rule.const !== undefined) {
-      value = rule.const;
-    } else if (rule.field !== undefined) {
-      value = (draft[rule.field] ?? "").trim();
-    } else if (rule.template !== undefined) {
-      value = rule.template.replace(/\{(\w+)\}/g, (_m, key: string) => (draft[key] ?? "").trim());
-      // A template that still contains a colon with nothing after it, or a bare "{",
-      // means a field was blank — treat the rendered value as empty.
-      if (/\{[^}]*\}/.test(value) || /:\s*$/.test(value)) value = "";
-    } else {
-      continue;
-    }
-
-    if (!value) {
-      if (rule.required) {
-        errors.push({
-          where: rule.tag,
-          message:
-            `Missing required \`${rule.tag}\` tag` + (rule.because ? ` — ${rule.because}` : ""),
-        });
-      }
-      continue;
-    }
-
-    const extra = (rule.extra ?? []).map((part) =>
-      typeof part === "string" ? part : (draft[part.field] ?? "").trim(),
-    );
-    tags.push([rule.tag, value, ...extra.filter(Boolean)]);
-  }
-
-  return { tags, errors };
+/** Fields for an event, with context values available to tag templates. */
+function merged(context: Draft, event: EventDraft): Draft {
+  return { ...context, ...event.fields };
 }
 
-/**
- * The same tags, said in English, one line per tag that will actually be emitted. Anything a
- * person has to read should come from here rather than from the JSON arrays.
- */
-export function describe(lane: Lane, draft: Draft, kind: number): string[] {
-  const lines: string[] = [];
-  for (const rule of lane.tags) {
-    if (rule.kinds && !rule.kinds.includes(kind)) continue;
-    const source = rule.plain ?? (rule.field ? `{${rule.field}}` : rule.template ?? rule.const ?? "");
-    const rendered = source.replace(/\{(\w+)\}/g, (_m, key: string) => (draft[key] ?? "").trim());
-    if (rendered.replace(/[\s:]/g, "") === "") continue;
-    lines.push(rendered);
-  }
-  return lines;
+/** The address of an addressable event: kind:pubkey:d. */
+export function addressOf(kind: number, pubkeyHex: string, dTag: string): string {
+  return `${kind}:${pubkeyHex}:${dTag}`;
 }
 
-/** Everything a caller needs from one pass: is it valid, and what would be signed. */
-export function prepare(lane: Lane, draft: Draft, kind: number): {
+export interface Bundle {
   ok: boolean;
   errors: FieldError[];
-  tags: string[][];
-  summary: string[];
-} {
-  const fields = validateDraft(lane, draft);
-  const built = buildTags(lane, draft, kind);
-  const errors = [...fields.errors, ...built.errors];
-  return { ok: errors.length === 0, errors, tags: built.tags, summary: describe(lane, draft, kind) };
+  /** In build order, enabled events first. */
+  events: BuiltEvent[];
+  /** True when nothing but the episode facts would be published. */
+  empty: boolean;
+}
+
+/**
+ * Validate a bundle and render every event's tags. `pubkeyHex` is the publisher, needed only
+ * so a note can carry the article's address.
+ */
+export function prepareBundle(lane: Lane, bundle: BundleDraft, pubkeyHex: string): Bundle {
+  const errors: FieldError[] = [...checkFields(lane.context, bundle.context)];
+
+  const events: BuiltEvent[] = [];
+  const builtAddresses = new Map<string, string>();
+
+  const ordered = [...lane.events].sort((a, b) => a.order - b.order);
+
+  for (const spec of ordered) {
+    const draft = bundle.events[spec.id] ?? { enabled: spec.defaultOn, attach: spec.attachDefault, fields: {} };
+    const values = merged(bundle.context, draft);
+
+    const eventErrors: FieldError[] = [];
+    if (draft.enabled) {
+      eventErrors.push(...checkFields(spec.fields, draft.fields, spec.id));
+    }
+
+    const tags: string[][] = [];
+    const summary: string[] = [];
+
+    if (draft.enabled) {
+      for (const rule of spec.tags) {
+        if (rule.episode && !draft.attach) continue;
+
+        let value: string;
+        if (rule.addressOf) {
+          value = builtAddresses.get(rule.addressOf) ?? "";
+          if (!value) {
+            eventErrors.push({
+              where: rule.tag,
+              event: spec.id,
+              message: `cannot link to ${rule.addressOf} — it is not part of this bundle`,
+            });
+            continue;
+          }
+        } else if (rule.const !== undefined) {
+          value = rule.const;
+        } else if (rule.field !== undefined) {
+          value = (values[rule.field] ?? "").trim();
+        } else if (rule.template !== undefined) {
+          value = rule.template.replace(/\{(\w+)\}/g, (_m, key: string) => (bundle.context[key] ?? draft.fields[key] ?? "").trim());
+          if (/\{[^}]*\}/.test(value) || /:\s*$/.test(value)) value = "";
+        } else {
+          continue;
+        }
+
+        if (!value) {
+          if (rule.required) {
+            eventErrors.push({
+              where: rule.tag,
+              event: spec.id,
+              message: `Missing required \`${rule.tag}\` tag` + (rule.because ? ` — ${rule.because}` : ""),
+            });
+          }
+          continue;
+        }
+
+        const extra = (rule.extra ?? []).map((part) =>
+          typeof part === "string" ? part : (values[part.field] ?? "").trim(),
+        );
+        tags.push([rule.tag, value, ...extra.filter(Boolean)]);
+      }
+
+      // An optional reference to another event in this bundle.
+      if (spec.reference && draft.reference) {
+        const target = lane.events.find((e) => e.id === spec.reference!.target);
+        const targetBundle = bundle.events[spec.reference.target];
+        const address = builtAddresses.get(spec.reference.target);
+        if (!target || !targetBundle?.enabled || !address) {
+          eventErrors.push({
+            where: spec.reference.tag,
+            event: spec.id,
+            message: `cannot ${spec.reference.label} — ${spec.reference.target} is not included`,
+          });
+        } else {
+          tags.push([spec.reference.tag, address]);
+        }
+      }
+
+      for (const rule of spec.tags) {
+        if (rule.episode && !draft.attach) continue;
+        const source = rule.plain ?? (rule.field ? `{${rule.field}}` : rule.template ?? rule.const ?? "");
+        let missing = false;
+        const rendered = source.replace(/\{(\w+)\}/g, (_m, key: string) => {
+          const value = (values[key] ?? bundle.context[key] ?? "").trim();
+          if (!value) missing = true;
+          return value;
+        });
+        // A line whose value is blank says nothing useful ("revision key: ") — skip it.
+        if (missing || rendered.replace(/[\s:]/g, "") === "") continue;
+        summary.push(rendered);
+      }
+      if (spec.reference && draft.reference && builtAddresses.has(spec.reference.target)) {
+        summary.push("links to the article in this bundle");
+      }
+      if (!draft.attach) summary.push("not attached to the show — this stands on its own");
+    }
+
+    const dTag = tags.find((t) => t[0] === "d")?.[1];
+    if (dTag) builtAddresses.set(spec.id, addressOf(spec.kind, pubkeyHex, dTag));
+
+    events.push({
+      id: spec.id,
+      kind: spec.kind,
+      label: spec.label,
+      enabled: draft.enabled,
+      attach: draft.attach,
+      tags,
+      summary,
+      content: (draft.fields.body ?? "").trim(),
+      errors: eventErrors,
+    });
+
+    errors.push(...eventErrors);
+  }
+
+  const enabled = events.filter((e) => e.enabled);
+  return {
+    ok: errors.length === 0 && enabled.length > 0,
+    errors: enabled.length === 0 && errors.length === 0
+      ? [{ where: "bundle", message: "nothing is included — tick at least one event to publish" }]
+      : errors,
+    events,
+    empty: enabled.length === 0,
+  };
+}
+
+/** Field-level helper kept for callers that only need the episode facts checked. */
+export function validateContext(lane: Lane, context: Draft): FieldError[] {
+  return checkFields(lane.context, context);
 }

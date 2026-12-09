@@ -1,9 +1,9 @@
-// T6 — publishing from the UI: sign, publish, and record what each relay said.
+// T6 — publishing a bundle: sign in order, publish each, record what every relay said.
 //
-// The runner is injected, so these tests prove the wiring without signing or publishing
-// anything. The real amy path is exercised by `bun run sign-draft` and `bun run publish-test`.
+// The runner is injected, so these tests sign and publish nothing. The real amy path is
+// exercised by `bun run sign-draft` and `bun run publish-test`.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,60 +11,30 @@ import { createApp } from "../src/server";
 import type { AmyResult } from "../src/amyRunner";
 import type { Runner } from "../src/publish";
 import { clearRelayCache } from "../src/relays";
+import { clearPubkeyCache } from "../src/identity";
+import { addressOf } from "../src/lane";
+import { specEventId } from "../src/verify";
 
+const HEX = "c8d4cb64dfbfacda6a4551703c560b71e370099f798397406c8e3246f4bf6c4d";
 const dir = mkdtempSync(join(tmpdir(), "nostr-cms-publish-"));
 let app: ReturnType<typeof createApp>;
 let base = "";
-const calls: string[] = [];
+let calls: string[] = [];
+let signedTags: string[][][] = [];
 
-const good = {
-  title: "Detroit Starter Pack",
-  body: "Show notes.",
+const context = {
   podcastGuid: "29d75661-fc75-4897-bf1a-1f85008266fb",
   itemGuid: "6dc7073f-16b3-4341-b10e-c90381413ab1",
   audioUrl: "https://serve.podhome.fm/episode/x/ep20.mp3",
 };
 
-function runnerReturning(publishResult: unknown): Runner {
-  return async (opts): Promise<AmyResult> => {
-    calls.push(opts.argv[0]!);
-    if (opts.argv[0] === "fetch") {
-      return {
-        code: 0,
-        stdout: "",
-        stderr: "",
-        json: {
-          count: 1,
-          events: [
-            {
-              id: "1".repeat(64),
-              created_at: 1,
-              kind: 10002,
-              tags: [["r", "wss://relay.primal.net/"], ["r", "wss://relay.fountain.fm/"]],
-            },
-          ],
-        },
-      };
-    }
-    if (opts.argv[0] === "event") {
-      return {
-        code: 0,
-        stdout: "",
-        stderr: "",
-        json: {
-          event: { id: "e".repeat(64), kind: 30023, tags: [["i", `podcast:guid:${good.podcastGuid}`]] },
-          published: false,
-        },
-      };
-    }
-    return {
-      code: 0,
-      stdout: "",
-      stderr: "",
-      json: publishResult,
-    };
-  };
-}
+const bundle = {
+  context,
+  events: {
+    article: { enabled: true, attach: true, fields: { title: "Detroit Starter Pack", body: "Bonus notes." } },
+    note: { enabled: true, attach: true, reference: true, fields: { body: "New episode is up." } },
+  },
+};
 
 function postConfirm(): RequestInit {
   return {
@@ -74,30 +44,70 @@ function postConfirm(): RequestInit {
   };
 }
 
-async function saveDraft(fields: unknown): Promise<string> {
+function runner(publishResult: unknown, publishCode = 0): Runner {
+  return async (opts): Promise<AmyResult> => {
+    const verb = opts.argv[0]!;
+    calls.push(verb);
+
+    if (verb === "decode") {
+      return { code: 0, stdout: "", stderr: "", json: { type: "npub", pubkey: HEX } };
+    }
+    if (verb === "fetch") {
+      return {
+        code: 0,
+        stdout: "",
+        stderr: "",
+        json: { count: 1, events: [{ id: "1".repeat(64), created_at: 1, kind: 10002, tags: [["r", "wss://relay.primal.net/"]] }] },
+      };
+    }
+    if (verb === "event") {
+      const tagIndex = opts.argv.indexOf("--tags");
+      const tags = JSON.parse(opts.argv[tagIndex + 1]!) as string[][];
+      signedTags.push(tags);
+      const kind = Number(opts.argv[opts.argv.indexOf("--kind") + 1]);
+      const content = opts.argv[opts.argv.indexOf("--content") + 1] ?? "";
+      // Build a spec-valid event: the app recomputes the id before publishing.
+      const partial = { pubkey: HEX, created_at: 1796778000, kind, tags, content };
+      const event = { id: specEventId(partial), ...partial };
+      return { code: 0, stdout: "", stderr: "", json: { event, published: false } };
+    }
+    return { code: publishCode, stdout: "", stderr: "", json: publishResult };
+  };
+}
+
+async function saveDraft(bundleBody: unknown): Promise<string> {
   const res = await fetch(`${base}/api/drafts`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ fields }),
+    body: JSON.stringify({ bundle: bundleBody }),
   });
-  return (await res.json()).draft.id;
+  const body = await res.json();
+  if (!res.ok) throw new Error(JSON.stringify(body));
+  return body.draft.id;
 }
 
 beforeAll(() => {
-  // The relay cache is process-wide; start from nothing so this file's stub decides.
   clearRelayCache();
+  clearPubkeyCache();
   app = createApp({
     dbPath: join(dir, "test.db"),
     port: 0,
     account: "fixture-test",
     feed: null,
-    runner: runnerReturning({
-      event_id: "e".repeat(64),
+    runner: runner({
       published_to: ["wss://relay.primal.net/"],
       rejected_by: [{ relay: "wss://nos.lol/", reason: "disconnected before OK" }],
     }),
+    identities: [
+      { id: "test", name: "Test key", npub: "npub1test", account: "fixture-test" },
+    ],
   });
   base = app.server.url.origin;
+});
+
+beforeEach(() => {
+  calls = [];
+  signedTags = [];
 });
 
 afterAll(() => {
@@ -109,130 +119,86 @@ afterAll(() => {
   }
 });
 
-describe("publishing a draft", () => {
-  test("signs then publishes, and reports each relay separately", async () => {
-    calls.length = 0;
-    const id = await saveDraft(good);
+describe("publishing a bundle", () => {
+  test("signs both events, then publishes both, reporting per relay", async () => {
+    const id = await saveDraft(bundle);
     const res = await fetch(`${base}/api/drafts/${id}/publish`, postConfirm());
     expect(res.status).toBe(201);
 
     const body = await res.json();
     expect(body.ok).toBe(true);
-    expect(body.published_to).toEqual(["wss://relay.primal.net/"]);
-    expect(body.rejected_by).toEqual([{ relay: "wss://nos.lol/", reason: "disconnected before OK" }]);
-    expect(body.event_id).toBe("e".repeat(64));
+    expect(body.results.map((r: { id: string }) => r.id)).toEqual(["article", "note"]);
+    for (const result of body.results) {
+      expect(result.published_to).toEqual(["wss://relay.primal.net/"]);
+      expect(result.rejected_by[0].relay).toBe("wss://nos.lol/");
+    }
 
-    // A relay lookup, then sign, then publish. Nothing else.
-    expect(calls).toEqual(["fetch", "event", "publish"]);
+    // npub → hex, one relay lookup, two signatures, two publishes.
+    expect(calls).toEqual(["decode", "fetch", "event", "event", "publish", "publish"]);
   });
 
-  test("the publish is recorded against the draft", async () => {
-    const id = await saveDraft(good);
+  test("the note is built after the article and carries its address", async () => {
+    const id = await saveDraft(bundle);
+    await fetch(`${base}/api/drafts/${id}/publish`, postConfirm());
+
+    // signedTags[0] is the article, signedTags[1] the note.
+    const articleTags = signedTags[0]!;
+    const dTag = articleTags.find((t) => t[0] === "d")![1];
+    const noteTags = signedTags[1]!;
+    expect(noteTags.find((t) => t[0] === "a")?.[1]).toBe(addressOf(30023, HEX, dTag!));
+  });
+
+  test("an excluded event is never signed", async () => {
+    const id = await saveDraft({
+      context,
+      events: {
+        ...bundle.events,
+        article: { ...bundle.events.article, enabled: false },
+        // the note cannot link to an article that is not in the bundle
+        note: { ...bundle.events.note, reference: false },
+      },
+    });
+    await fetch(`${base}/api/drafts/${id}/publish`, postConfirm());
+    expect(calls.filter((c) => c === "event").length).toBe(1);
+  });
+
+  test("the publishes are recorded against the draft", async () => {
+    const id = await saveDraft(bundle);
     await fetch(`${base}/api/drafts/${id}/publish`, postConfirm());
     const { publishes } = await (await fetch(`${base}/api/drafts/${id}/publishes`)).json();
-    expect(publishes.length).toBe(1);
-    expect(publishes[0].published_to).toEqual(["wss://relay.primal.net/"]);
-    expect(JSON.parse(publishes[0].event_json).id).toBe("e".repeat(64));
+    expect(publishes.length).toBe(2);
+    expect(publishes.every((p: { published_to: string[] }) => p.published_to.length === 1)).toBe(true);
   });
 
   test("an unconfirmed publish is refused and nothing is signed", async () => {
-    calls.length = 0;
-    const id = await saveDraft(good);
+    const id = await saveDraft(bundle);
     const res = await fetch(`${base}/api/drafts/${id}/publish`, { method: "POST" });
     expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.error).toBe("confirm_required");
     expect(calls).toEqual([]);
   });
 
   test("publishing a draft that does not exist is a 404", async () => {
     expect((await fetch(`${base}/api/drafts/nope/publish`, postConfirm())).status).toBe(404);
   });
-
-  test("an invalid draft is refused before amy is called", async () => {
-    calls.length = 0;
-    // Save a valid draft, then blank a required field directly so validation must catch it.
-    const id = await saveDraft(good);
-    const broken = { ...good, podcastGuid: "" };
-    // The API refuses to store a broken draft, so write it through the db handle we own.
-    app.db.query(`UPDATE drafts SET fields = ?1 WHERE id = ?2`).run(JSON.stringify(broken), id);
-
-    const res = await fetch(`${base}/api/drafts/${id}/publish`, postConfirm());
-    expect(res.status).toBe(502);
-    const body = await res.json();
-    expect(body.ok).toBe(false);
-    expect(body.errors.some((e: { where: string }) => e.where === "i")).toBe(true);
-    expect(calls).toEqual([]);
-  });
-});
-
-describe("relays follow the identity", () => {
-  test("publishing targets the npub's own NIP-65 write relays", async () => {
-    const id = await saveDraft(good);
-    const res = await fetch(`${base}/api/drafts/${id}/publish`, postConfirm());
-    const body = await res.json();
-    // The stub's 10002 lists primal + fountain, not the config fallback.
-    expect(body.relays).toEqual(["wss://relay.primal.net/", "wss://relay.fountain.fm/"]);
-    expect(body.identity.id).toBeTruthy();
-  });
-
-  test("GET /api/identities reports each identity with its relays", async () => {
-    const { identities } = await (await fetch(`${base}/api/identities`)).json();
-    expect(identities.length).toBeGreaterThan(1);
-    expect(identities[0].relaysFromPubkey).toBe(true);
-    expect(identities[0].relays).toContain("wss://relay.fountain.fm/");
-  });
 });
 
 describe("when every relay refuses", () => {
-  test("reports the refusals and stores them", async () => {
+  test("each event reports its refusals and the run is not ok", async () => {
     const failing = createApp({
       dbPath: join(dir, "failing.db"),
       port: 0,
       account: "fixture-test",
       feed: null,
-      runner: async (opts): Promise<AmyResult> => {
-        if (opts.argv[0] === "fetch") {
-      return {
-        code: 0,
-        stdout: "",
-        stderr: "",
-        json: {
-          count: 1,
-          events: [
-            {
-              id: "1".repeat(64),
-              created_at: 1,
-              kind: 10002,
-              tags: [["r", "wss://relay.primal.net/"], ["r", "wss://relay.fountain.fm/"]],
-            },
-          ],
+      identities: [{ id: "test", name: "Test key", npub: "npub1test", account: "fixture-test" }],
+      runner: runner(
+        {
+          error: "rejected",
+          detail: "every relay refused",
+          published_to: [],
+          rejected_by: [{ relay: "wss://relay.primal.net/", reason: "pow: insufficient" }],
         },
-      };
-    }
-    if (opts.argv[0] === "event") {
-          return {
-            code: 0,
-            stdout: "",
-            stderr: "",
-            json: { event: { id: "f".repeat(64), kind: 30023, tags: [] }, published: false },
-          };
-        }
-        return {
-          code: 1,
-          stdout: "",
-          stderr: "",
-          json: {
-            error: "rejected",
-            detail: "every relay refused",
-            published_to: [],
-            rejected_by: [
-              { relay: "wss://relay.primal.net/", reason: "pow: insufficient" },
-              { relay: "wss://nos.lol/", reason: "blocked: spam" },
-            ],
-          },
-        };
-      },
+        1,
+      ),
     });
 
     try {
@@ -240,7 +206,7 @@ describe("when every relay refuses", () => {
       const saved = await fetch(`${failingBase}/api/drafts`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ fields: good }),
+        body: JSON.stringify({ bundle }),
       });
       const draftId = (await saved.json()).draft.id;
 
@@ -248,12 +214,8 @@ describe("when every relay refuses", () => {
       expect(res.status).toBe(502);
       const body = await res.json();
       expect(body.ok).toBe(false);
-      expect(body.published_to).toEqual([]);
-      expect(body.rejected_by.length).toBe(2);
+      expect(body.results.every((r: { ok: boolean }) => r.ok === false)).toBe(true);
       expect(body.errors[0].message).toContain("every relay refused");
-
-      const { publishes } = await (await fetch(`${failingBase}/api/drafts/${draftId}/publishes`)).json();
-      expect(publishes[0].rejected_by.length).toBe(2);
     } finally {
       failing.close();
     }

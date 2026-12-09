@@ -2,19 +2,25 @@
 // daemon reachable from anywhere but this machine.
 //
 // Routes:
-//   GET  /                 the compose form (plain HTML, no build step)
-//   GET  /api/lane         the lane, so the form is generated from data rather than copied
-//   GET  /api/drafts       recent drafts
-//   POST /api/drafts       validate + save; 400 with per-field errors when invalid
-//   GET  /api/drafts/:id   one draft
-//   DEL  /api/drafts/:id   remove one draft
-//
-// The route that signs and publishes arrives in T6; nothing here knows about amy.
+//   GET  /                        the compose form (plain HTML, no build step)
+//   GET  /theme.css               the skin
+//   GET  /api/lane                the lane: episode facts + the events a bundle can contain
+//   GET  /api/feed                the show's real GUIDs, so nothing is retyped
+//   GET  /api/identities          who can publish, and where each npub actually publishes
+//   GET  /api/drafts              recent bundles
+//   POST /api/drafts              validate + save a bundle; 400 with per-event errors
+//   GET  /api/drafts/:id          one bundle
+//   DEL  /api/drafts/:id          remove one bundle
+//   POST /api/preview             validate a bundle without saving; per-event tags in English
+//   GET  /api/drafts/:id/preview  the same, for a saved bundle
+//   POST /api/drafts/:id/publish  sign + publish every included event (needs {"confirm":true})
+//   GET  /api/drafts/:id/publishes  what actually went out
 
-import { podcastEpisode, prepare, type Draft } from "./lane";
+import { podcastEpisode, prepareBundle, type BundleDraft } from "./lane";
 import { config, identities, type Identity } from "./config";
 import { relaysFor, resolveRelays } from "./relays";
-import { publishDraft } from "./publish";
+import { pubkeyHexFor } from "./identity";
+import { publishBundle } from "./publish";
 import type { Runner } from "./publish";
 import { fetchFeed, type Feed } from "./feed";
 import {
@@ -29,7 +35,6 @@ import {
 } from "./db";
 
 const LANE = podcastEpisode;
-const KIND = 30023; // the long-form companion; kind 1 arrives with the publish flow
 
 export interface AppOptions {
   dbPath?: string;
@@ -38,15 +43,30 @@ export interface AppOptions {
   feed?: Feed | null;
   /** Injected in tests so nothing is signed or published for real. */
   runner?: Runner;
-  /** Signing account. Defaults to the fixture account until a bunker is paired (T4). */
+  /** Default signing account, before an identity is chosen. */
   account?: string;
+  /** Fixed relay set, overriding the NIP-65 lookup. */
   relays?: string[];
-  /** Who can publish. Defaults to `config.identities`. */
   identities?: Identity[];
 }
 
 export function createApp(options: AppOptions = {}) {
   const db: Db = openDb(options.dbPath ?? "out/nostr-cms.db");
+  const identityList = options.identities ?? identities;
+
+  async function resolveIdentity(id?: string): Promise<Identity> {
+    return (
+      identityList.find((i) => i.id === id) ??
+      identityList.find((i) => i.account === (options.account ?? config.fixtureAccount)) ??
+      identityList[0]!
+    );
+  }
+
+  async function relaySetFor(identity: Identity): Promise<{ relays: string[]; fromPubkey: boolean }> {
+    if (options.relays) return { relays: [...options.relays], fromPubkey: false };
+    const list = await relaysFor(identity.npub, options.runner);
+    return { relays: resolveRelays(list, config.relays), fromPubkey: !list.unknown };
+  }
 
   const server = Bun.serve({
     port: options.port ?? 8787,
@@ -68,20 +88,17 @@ export function createApp(options: AppOptions = {}) {
       }
 
       if (req.method === "GET" && path === "/api/identities") {
-        const list = options.identities ?? identities;
         const out = [];
-        for (const identity of list) {
-          const relays = options.relays
-            ? { write: [...options.relays], read: [], unknown: false }
-            : await relaysFor(identity.npub, options.runner);
+        for (const identity of identityList) {
+          const { relays, fromPubkey } = await relaySetFor(identity);
           out.push({
             id: identity.id,
             name: identity.name,
             npub: identity.npub,
             account: identity.account,
             note: identity.note,
-            relays: resolveRelays(relays, config.relays),
-            relaysFromPubkey: !relays.unknown,
+            relays,
+            relaysFromPubkey: fromPubkey,
           });
         }
         return json({ identities: out });
@@ -93,7 +110,13 @@ export function createApp(options: AppOptions = {}) {
           ? json({
               title: feed.title,
               podcastGuid: feed.podcastGuid,
-              episodes: feed.episodes.map((e) => ({ title: e.title, guid: e.guid, audioUrl: e.audioUrl })),
+              episodes: feed.episodes.map((e) => ({
+                title: e.title,
+                guid: e.guid,
+                audioUrl: e.audioUrl,
+                duration: e.duration,
+                published: e.published,
+              })),
             })
           : json({ error: "feed_unavailable" }, 502);
       }
@@ -103,11 +126,28 @@ export function createApp(options: AppOptions = {}) {
           id: LANE.id,
           title: LANE.title,
           conventionsVersion: LANE.conventionsVersion,
-          kinds: LANE.kinds,
-          fields: LANE.fields,
-          tags: LANE.tags,
+          context: LANE.context,
+          events: LANE.events,
           feedUrl: config.feedUrl,
           relays: config.relays,
+        });
+      }
+
+      if (path === "/api/preview" && req.method === "POST") {
+        const body = await readJson<{ bundle?: BundleDraft; identity?: string }>(req);
+        if (!body?.bundle) return json({ ok: false, errors: [{ where: "bundle", message: "expected a bundle" }] }, 400);
+        const identity = await resolveIdentity(body.identity);
+        let hex = "";
+        try {
+          hex = await pubkeyHexFor(identity.npub, options.runner);
+        } catch (err) {
+          return json({ ok: false, errors: [{ where: "identity", message: String(err) }] }, 502);
+        }
+        const prepared = prepareBundle(LANE, body.bundle, hex);
+        return json({
+          ok: prepared.ok,
+          errors: prepared.errors,
+          events: prepared.events.map((e) => ({ id: e.id, kind: e.kind, label: e.label, enabled: e.enabled, attach: e.attach, summary: e.summary, tags: e.tags })),
         });
       }
 
@@ -115,27 +155,31 @@ export function createApp(options: AppOptions = {}) {
         if (req.method === "GET") return json({ drafts: listDrafts(db) });
 
         if (req.method === "POST") {
-          let body: { id?: string; fields?: Draft };
+          const body = await readJson<{ id?: string; bundle?: BundleDraft; identity?: string }>(req);
+          if (!body?.bundle) return json({ ok: false, errors: [{ where: "bundle", message: "expected a bundle" }] }, 400);
+
+          const identity = await resolveIdentity(body.identity);
+          let hex = "";
           try {
-            body = (await req.json()) as { id?: string; fields?: Draft };
-          } catch {
-            return json({ ok: false, errors: [{ where: "body", message: "expected JSON" }] }, 400);
+            hex = await pubkeyHexFor(identity.npub, options.runner);
+          } catch (err) {
+            return json({ ok: false, errors: [{ where: "identity", message: String(err) }] }, 502);
           }
 
-          const fields = body.fields ?? {};
-          const checked = prepare(LANE, fields, KIND);
-          if (!checked.ok) return json({ ok: false, errors: checked.errors }, 400);
+          const prepared = prepareBundle(LANE, body.bundle, hex);
+          if (!prepared.ok) return json({ ok: false, errors: prepared.errors }, 400);
 
           const row = saveDraft(db, {
             id: body.id,
             lane: LANE.id,
             conventions: LANE.conventionsVersion,
-            fields,
+            fields: body.bundle as unknown as Record<string, unknown>,
           });
-          return json(
-            { ok: true, draft: row, preview: { kind: KIND, summary: checked.summary, tags: checked.tags } },
-            201,
-          );
+          return json({
+            ok: true,
+            draft: row,
+            preview: prepared.events.map((e) => ({ id: e.id, kind: e.kind, summary: e.summary, tags: e.tags })),
+          }, 201);
         }
       }
 
@@ -143,8 +187,19 @@ export function createApp(options: AppOptions = {}) {
       if (previewMatch && req.method === "GET") {
         const row = getDraft(db, previewMatch[1]!);
         if (!row) return json({ error: "not_found" }, 404);
-        const checked = prepare(LANE, row.fields, KIND);
-        return json({ ok: checked.ok, errors: checked.errors, preview: { kind: KIND, summary: checked.summary, tags: checked.tags } });
+        const identity = await resolveIdentity();
+        let hex = "";
+        try {
+          hex = await pubkeyHexFor(identity.npub, options.runner);
+        } catch {
+          hex = "";
+        }
+        const prepared = prepareBundle(LANE, row.fields as unknown as BundleDraft, hex);
+        return json({
+          ok: prepared.ok,
+          errors: prepared.errors,
+          events: prepared.events.map((e) => ({ id: e.id, kind: e.kind, label: e.label, enabled: e.enabled, attach: e.attach, summary: e.summary, tags: e.tags })),
+        });
       }
 
       const publishMatch = path.match(/^\/api\/drafts\/([\w-]+)\/publish$/);
@@ -154,16 +209,8 @@ export function createApp(options: AppOptions = {}) {
 
         // Publishing is irreversible, so it must be asked for explicitly rather than by a
         // stray request that happens to hit the right URL (V2 decision 8).
-        let confirm = false;
-        let identityId: string | undefined;
-        try {
-          const body = (await req.json()) as { confirm?: boolean; identity?: string } | null;
-          confirm = body?.confirm === true;
-          identityId = body?.identity;
-        } catch {
-          confirm = false;
-        }
-        if (!confirm) {
+        const body = (await readJson<{ confirm?: boolean; identity?: string }>(req)) ?? {};
+        if (body.confirm !== true) {
           return json(
             {
               ok: false,
@@ -172,7 +219,7 @@ export function createApp(options: AppOptions = {}) {
                 {
                   where: "confirm",
                   message:
-                    "publishing must be confirmed: POST {\"confirm\": true}. A signed event on a public relay cannot be unpublished.",
+                    'publishing must be confirmed: POST {"confirm": true}. A signed event on a public relay cannot be unpublished.',
                 },
               ],
             },
@@ -180,36 +227,37 @@ export function createApp(options: AppOptions = {}) {
           );
         }
 
-        const list = options.identities ?? identities;
-        const identity =
-          list.find((i) => i.id === identityId) ??
-          list.find((i) => i.account === (options.account ?? config.fixtureAccount)) ??
-          list[0]!;
+        const identity = await resolveIdentity(body.identity);
+        const { relays } = await relaySetFor(identity);
 
-        // Where this npub actually publishes, not where we feel like sending it.
-        const relays = options.relays
-          ? [...options.relays]
-          : resolveRelays(await relaysFor(identity.npub, options.runner), config.relays);
+        let hex = "";
+        try {
+          hex = await pubkeyHexFor(identity.npub, options.runner);
+        } catch (err) {
+          return json({ ok: false, errors: [{ where: "identity", message: String(err) }] }, 502);
+        }
 
-        const outcome = await publishDraft(
+        const outcome = await publishBundle(
           {
             lane: LANE,
-            draft: row.fields,
+            bundle: row.fields as unknown as BundleDraft,
             account: identity.account,
+            pubkeyHex: hex,
             relays,
             flags: identity.account === config.fixtureAccount ? ["--secret-backend", "plaintext"] : undefined,
           },
           options.runner,
         );
 
-        if (outcome.event) {
+        for (const result of outcome.results) {
+          if (!result.event_id) continue;
           savePublish(db, {
-            event_id: outcome.event.id,
+            event_id: result.event_id,
             draft_id: row.id,
-            kind: outcome.event.kind,
-            published_to: outcome.published_to ?? [],
-            rejected_by: outcome.rejected_by ?? [],
-            eventJson: JSON.stringify(outcome.event),
+            kind: result.kind,
+            published_to: result.published_to,
+            rejected_by: result.rejected_by,
+            eventJson: JSON.stringify({ id: result.event_id, kind: result.kind }),
           });
         }
 
@@ -219,9 +267,7 @@ export function createApp(options: AppOptions = {}) {
             errors: outcome.errors,
             identity: { id: identity.id, name: identity.name, npub: identity.npub },
             relays,
-            event_id: outcome.event?.id,
-            published_to: outcome.published_to ?? [],
-            rejected_by: outcome.rejected_by ?? [],
+            results: outcome.results,
           },
           outcome.ok ? 201 : 502,
         );
@@ -257,6 +303,14 @@ export function createApp(options: AppOptions = {}) {
       db.close();
     },
   };
+}
+
+async function readJson<T>(req: Request): Promise<T | null> {
+  try {
+    return (await req.json()) as T;
+  } catch {
+    return null;
+  }
 }
 
 /** Cached: the feed changes when an episode drops, not per keystroke. */

@@ -1,38 +1,51 @@
-// T5 — drafts persist, and the server is the thing that decides validity.
-//
-// Acceptance check (V2 handoff): create a draft, reload it from the database, and a validator
-// error renders next to its field. The last part is a payload assertion here (400 + errors
-// keyed by field name), which is exactly what the form uses to place messages; the DOM side
-// is plain rendering, not logic.
+// T5 — bundles persist, and the server decides validity. The page only renders what it says.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server";
-import type { Draft } from "../src/lane";
+import { clearPubkeyCache } from "../src/identity";
+import type { Runner } from "../src/publish";
+import type { AmyResult } from "../src/amyRunner";
 
+const HEX = "c8d4cb64dfbfacda6a4551703c560b71e370099f798397406c8e3246f4bf6c4d";
 const dir = mkdtempSync(join(tmpdir(), "nostr-cms-test-"));
 let app: ReturnType<typeof createApp>;
 let base = "";
 
-const good: Draft = {
-  title: "Detroit Starter Pack",
-  body: "Show notes for the fixture episode.",
-  podcastGuid: "917393e3-1b1e-5cef-ace4-edaa54e1f810",
-  itemGuid: "3b0d4a52-6c6c-5f0e-9f43-1f2b0c7d8e11",
-  audioUrl: "https://hotwax.example/audio/ep20.mp3",
+const context = {
+  podcastGuid: "29d75661-fc75-4897-bf1a-1f85008266fb",
+  itemGuid: "6dc7073f-16b3-4341-b10e-c90381413ab1",
+  audioUrl: "https://serve.podhome.fm/episode/x/ep20.mp3",
 };
 
+const bundle = {
+  context,
+  events: {
+    article: { enabled: true, attach: true, fields: { title: "Detroit Starter Pack", body: "Bonus notes." } },
+    note: { enabled: true, attach: true, fields: { body: "New episode is up." } },
+  },
+};
+
+/** Only npub decoding is needed for validation; nothing is signed here. */
+const decoder: Runner = async (opts): Promise<AmyResult> => ({
+  code: 0,
+  stdout: "",
+  stderr: "",
+  json: opts.argv[0] === "decode" ? { type: "npub", pubkey: HEX } : null,
+});
+
 beforeAll(() => {
-  // A fake feed: the real one lives on the network and tests should not depend on it.
+  clearPubkeyCache();
   app = createApp({
     dbPath: join(dir, "test.db"),
     port: 0,
+    runner: decoder,
     feed: {
       title: "Hot Wax Club",
-      podcastGuid: "29d75661-fc75-4897-bf1a-1f85008266fb",
-      episodes: [{ title: "Detroit Starter Pack", guid: good.itemGuid, audioUrl: good.audioUrl }],
+      podcastGuid: context.podcastGuid,
+      episodes: [{ title: "Detroit Starter Pack", guid: context.itemGuid, audioUrl: context.audioUrl }],
     },
   });
   base = app.server.url.origin;
@@ -40,11 +53,10 @@ beforeAll(() => {
 
 afterAll(() => {
   app.close();
-  // Windows keeps the WAL files locked for a moment after close; the temp dir is harmless.
   try {
     rmSync(dir, { recursive: true, force: true });
   } catch {
-    /* ignore */
+    /* Windows keeps the WAL files briefly */
   }
 });
 
@@ -57,17 +69,17 @@ async function post(body: unknown) {
 }
 
 describe("the form is generated from the lane", () => {
-  test("GET /api/lane returns fields and conventions", async () => {
+  test("GET /api/lane describes the episode fields and both events", async () => {
     const lane = await (await fetch(`${base}/api/lane`)).json();
-    expect(lane.id).toBe("podcast-episode");
-    expect(lane.conventionsVersion).toBe(1);
-    expect(lane.fields.map((f: { key: string }) => f.key)).toContain("podcastGuid");
+    expect(lane.conventionsVersion).toBe(2);
+    expect(lane.context.map((f: { key: string }) => f.key)).toContain("itemGuid");
+    expect(lane.events.map((e: { id: string }) => e.id)).toEqual(["article", "note"]);
   });
 
-  test("GET /api/feed hands the form the real podcast guid", async () => {
+  test("GET /api/feed hands over the real podcast guid", async () => {
     const feed = await (await fetch(`${base}/api/feed`)).json();
-    expect(feed.podcastGuid).toBe("29d75661-fc75-4897-bf1a-1f85008266fb");
-    expect(feed.episodes[0].guid).toBe(good.itemGuid);
+    expect(feed.podcastGuid).toBe(context.podcastGuid);
+    expect(feed.episodes[0].guid).toBe(context.itemGuid);
   });
 
   test("GET / serves the page", async () => {
@@ -77,82 +89,75 @@ describe("the form is generated from the lane", () => {
   });
 });
 
-describe("drafts persist", () => {
-  test("POST saves, and GET by id reloads the same field values", async () => {
-    const res = await post({ fields: good });
+describe("bundles persist", () => {
+  test("POST saves the whole bundle and reloads it intact", async () => {
+    const res = await post({ bundle });
     expect(res.status).toBe(201);
-    const { draft, preview } = await res.json();
+    const saved = await res.json();
+    expect(saved.preview.map((p: { id: string }) => p.id)).toEqual(["article", "note"]);
 
-    expect(draft.fields).toEqual(good);
-    expect(draft.lane).toBe("podcast-episode");
-    expect(draft.conventions).toBe(1);
-    expect(preview.tags.some((t: string[]) => t[0] === "i")).toBe(true);
-
-    // The tags also come back as English, which is what the compose screen shows.
-    expect(Array.isArray(preview.summary)).toBe(true);
-    expect(preview.summary.join(" | ")).toContain(`your podcast ${good.podcastGuid}`);
-    expect(preview.summary.join(" | ")).toContain(`this episode ${good.itemGuid}`);
-    expect(preview.summary.join(" | ")).toContain(good.audioUrl);
-
-    const reloaded = await (await fetch(`${base}/api/drafts/${draft.id}`)).json();
-    expect(reloaded.draft.fields).toEqual(good);
-    expect(reloaded.draft.id).toBe(draft.id);
+    const reloaded = await (await fetch(`${base}/api/drafts/${saved.draft.id}`)).json();
+    expect(reloaded.draft.fields).toEqual(bundle);
+    expect(reloaded.draft.conventions).toBe(2);
   });
 
   test("the same id updates rather than duplicating", async () => {
-    const first = await (await post({ fields: good })).json();
-    const second = await (
-      await post({ id: first.draft.id, fields: { ...good, title: "Detroit, revised" } })
-    ).json();
-
+    const first = await (await post({ bundle })).json();
+    const changed = {
+      ...bundle,
+      events: { ...bundle.events, note: { enabled: true, attach: false, fields: { body: "changed" } } },
+    };
+    const second = await (await post({ id: first.draft.id, bundle: changed })).json();
     expect(second.draft.id).toBe(first.draft.id);
-    expect(second.draft.fields.title).toBe("Detroit, revised");
-    expect(second.draft.created_at).toBe(first.draft.created_at);
+    expect(second.draft.fields.events.note.attach).toBe(false);
 
     const list = await (await fetch(`${base}/api/drafts`)).json();
     expect(list.drafts.filter((d: { id: string }) => d.id === first.draft.id).length).toBe(1);
   });
 
-  test("GET /api/drafts/:id/preview says what it would publish, in English", async () => {
-    const { draft } = await (await post({ fields: good })).json();
-    const res = await fetch(`${base}/api/drafts/${draft.id}/preview`);
-    expect(res.status).toBe(200);
-    const { preview } = await res.json();
-    expect(preview.summary.join(" | ")).toContain(`your podcast ${good.podcastGuid}`);
-    expect(preview.tags.some((t: string[]) => t[0] === "d")).toBe(true);
+  test("preview renders each event in English", async () => {
+    const res = await fetch(`${base}/api/preview`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ bundle }),
+    });
+    const body = await res.json();
+    const note = body.events.find((e: { id: string }) => e.id === "note");
+    expect(note.summary.join(" | ")).toContain(`your podcast ${context.podcastGuid}`);
   });
 
   test("DELETE removes it", async () => {
-    const { draft } = await (await post({ fields: good })).json();
+    const { draft } = await (await post({ bundle })).json();
     expect((await fetch(`${base}/api/drafts/${draft.id}`, { method: "DELETE" })).status).toBe(200);
     expect((await fetch(`${base}/api/drafts/${draft.id}`)).status).toBe(404);
   });
 });
 
-describe("the server rejects bad drafts with per-field errors", () => {
-  test("missing podcast GUID", async () => {
-    const res = await post({ fields: { ...good, podcastGuid: "" } });
+describe("invalid bundles are refused per event", () => {
+  test("a missing episode id is refused", async () => {
+    const res = await post({ bundle: { context: { ...context, itemGuid: "" }, events: bundle.events } });
     expect(res.status).toBe(400);
     const body = await res.json();
-    expect(body.ok).toBe(false);
-    expect(body.errors.some((e: { where: string }) => e.where === "podcastGuid")).toBe(true);
+    expect(body.errors.some((e: { where: string }) => e.where === "itemGuid")).toBe(true);
   });
 
-  test("the i-tag error is addressable even when the field-level one fires too", async () => {
-    const res = await post({ fields: { ...good, podcastGuid: "" } });
+  test("a bad article body is attributed to the article", async () => {
+    const res = await post({
+      bundle: { context, events: { ...bundle.events, article: { enabled: true, attach: true, fields: { title: "t", body: "" } } } },
+    });
+    expect(res.status).toBe(400);
     const body = await res.json();
-    const wheres = body.errors.map((e: { where: string }) => e.where);
-    expect(wheres).toContain("i");
+    expect(body.errors.some((e: { where: string; event?: string }) => e.where === "body" && e.event === "article")).toBe(true);
   });
 
-  test("a rejected draft is not stored", async () => {
+  test("a refused bundle is not stored", async () => {
     const before = (await (await fetch(`${base}/api/drafts`)).json()).drafts.length;
-    await post({ fields: { ...good, audioUrl: "not-a-url" } });
+    await post({ bundle: { context: { ...context, audioUrl: "not-a-url" }, events: bundle.events } });
     const after = (await (await fetch(`${base}/api/drafts`)).json()).drafts.length;
     expect(after).toBe(before);
   });
 
-  test("garbage body is a 400, not a crash", async () => {
+  test("garbage is a 400, not a crash", async () => {
     const res = await fetch(`${base}/api/drafts`, { method: "POST", body: "not json" });
     expect(res.status).toBe(400);
   });

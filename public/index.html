@@ -7,23 +7,24 @@
     <style>
       * { box-sizing: border-box; }
       body { background: var(--bg); color: var(--ink); font: 16px/1.55 var(--font-body); margin: 0; }
-      main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+      main { max-width: 52rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
       h1 { font-family: var(--font-display); font-size: 1.6rem; margin: 0 0 0.25rem; letter-spacing: -0.01em; }
       h2 { font-family: var(--font-display); font-size: 1.05rem; margin: 2.75rem 0 0.5rem; }
       .meta { color: var(--muted); font-size: 0.85rem; margin: 0 0 1.5rem; }
       label { display: block; margin: 1.1rem 0 0.3rem; font-family: var(--font-label); font-size: 0.82rem;
               font-weight: 600; text-transform: var(--label-transform); letter-spacing: var(--label-spacing); }
       .hint { font-weight: 400; opacity: 0.7; text-transform: none; letter-spacing: 0; font-family: var(--font-body); }
-      input, textarea { width: 100%; padding: 0.6rem 0.7rem; font: inherit; color: var(--ink);
+      input, textarea, select { width: 100%; padding: 0.6rem 0.7rem; font: inherit; color: var(--ink);
               background: var(--field-bg); border: 1px solid var(--field-border); border-radius: var(--radius); }
-      textarea { min-height: 7rem; resize: vertical; }
-      input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+      textarea { min-height: 6.5rem; resize: vertical; }
+      input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
       .bad { border-color: var(--danger) !important; }
       .error { color: var(--danger); font-size: 0.85rem; margin-top: 0.3rem; }
       button { font: inherit; font-family: var(--font-label); padding: 0.65rem 1.1rem; cursor: pointer;
               background: var(--btn-bg); color: var(--btn-ink); border: 1px solid var(--btn-bg);
               border-radius: var(--radius); box-shadow: var(--shadow); }
-      button:disabled { opacity: 0.6; cursor: default; }
+      button:disabled { opacity: 0.55; cursor: default; }
+      button.ghost { background: transparent; color: var(--ink); border-color: var(--rule); box-shadow: none; }
       aside { margin-top: 1.25rem; padding: 1rem 1.1rem; background: var(--panel);
               border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow); }
       aside.ok { border-left: 4px solid var(--accent); }
@@ -33,10 +34,13 @@
       table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.9rem; }
       th { text-align: left; font-family: var(--font-label); font-size: 0.75rem; text-transform: uppercase;
            letter-spacing: 0.08em; color: var(--muted); border-bottom: 1px solid var(--rule); padding: 0.5rem 0.4rem; }
-      td { padding: 0.55rem 0.4rem; border-bottom: 1px solid var(--rule); }
-      td .hint { display: block; }
+      td { padding: 0.55rem 0.4rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
       code, pre { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; }
+      pre { overflow-x: auto; }
       details summary { cursor: pointer; }
+      .row-actions { text-align: right; }
+      .row-actions button { padding: 0.35rem 0.75rem; font-size: 0.8rem; }
+
       .identity-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin: 0 0 1.25rem;
                       padding: 0.6rem 0.75rem; border: 1px solid var(--rule); border-left: 4px solid var(--accent);
                       background: var(--panel); border-radius: var(--radius); }
@@ -47,122 +51,106 @@
                                  color: var(--ink); padding: 0.35rem 0.8rem; font-size: 0.85rem; }
       .identity-options button + button { border-left: 1px solid var(--rule); }
       .identity-options button[aria-pressed="true"] { background: var(--btn-bg); color: var(--btn-ink); }
-      .row-actions { text-align: right; }
-      .row-actions button { padding: 0.35rem 0.75rem; font-size: 0.8rem; }
+
+      fieldset { border: 1px solid var(--rule); border-radius: var(--radius); padding: 0.9rem 1rem 1.1rem; margin: 1.25rem 0 0; }
+      legend { padding: 0 0.4rem; font-family: var(--font-label); font-size: 0.8rem; text-transform: uppercase;
+               letter-spacing: 0.1em; color: var(--muted); }
+      .event-card { border: 1px solid var(--rule); border-radius: var(--radius); padding: 0.9rem 1rem 1.1rem;
+                    margin: 1rem 0 0; background: var(--panel); }
+      .event-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+      .event-head input[type="checkbox"] { width: auto; margin: 0; }
+      .event-head .kind { font-family: var(--font-label); font-size: 0.72rem; color: var(--muted); letter-spacing: 0.08em; }
+      .event-desc { color: var(--muted); font-size: 0.85rem; margin: 0.25rem 0 0; }
+      .switches { display: flex; gap: 1.25rem; flex-wrap: wrap; margin-top: 0.7rem; }
+      .switch { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; margin: 0; font-weight: 400;
+                font-family: var(--font-body); text-transform: none; letter-spacing: 0; }
+      .switch input { width: auto; }
+      .preview { margin-top: 0.8rem; border-top: 1px dashed var(--rule); padding-top: 0.7rem; }
+      .preview h4 { margin: 0 0 0.35rem; font-family: var(--font-label); font-size: 0.75rem;
+                    text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); }
+      .preview ul { margin: 0; padding-left: 1.1rem; font-size: 0.9rem; }
+      .off { opacity: 0.5; }
+      .episode-row { display: grid; grid-template-columns: 2fr 1fr; gap: 0.75rem; }
+      .actions { display: flex; gap: 0.6rem; align-items: center; margin-top: 1.5rem; flex-wrap: wrap; }
     </style>
   </head>
   <body>
     <main>
-    <h1 id="lane-title">Compose</h1>
-    <p class="hint" id="lane-meta"></p>
+      <h1 id="lane-title">Compose</h1>
+      <p class="meta" id="lane-meta"></p>
 
-    <div id="identity-bar" class="identity-bar" hidden>
-      <span class="identity-label">Publishing as</span>
-      <div id="identity-options" class="identity-options"></div>
-      <span id="identity-note" class="hint"></span>
-    </div>
+      <div id="identity-bar" class="identity-bar" hidden>
+        <span class="identity-label">Publishing as</span>
+        <div id="identity-options" class="identity-options"></div>
+        <span id="identity-note" class="hint"></span>
+      </div>
 
-    <form id="form" novalidate>
-      <div id="fields"></div>
-      <button type="submit">Save draft</button>
-    </form>
+      <form id="form" novalidate>
+        <fieldset>
+          <legend>Episode</legend>
+          <label for="episode-picker">Pick an episode <span class="hint" id="feed-hint">— from your RSS feed</span></label>
+          <select id="episode-picker">
+            <option value="">— choose, or fill the ids below by hand —</option>
+          </select>
+          <div id="context-fields"></div>
+        </fieldset>
 
-    <aside id="status" hidden></aside>
+        <div id="events"></div>
 
-    <h1 style="margin-top: 2.5rem">Drafts</h1>
-    <table>
-      <thead>
-        <tr><th>Title</th><th>Episode GUID</th><th>Updated</th><th></th></tr>
-      </thead>
-      <tbody id="drafts"></tbody>
-    </table>
+        <div class="actions">
+          <button type="submit">Save draft</button>
+          <button type="button" class="ghost" id="preview-btn">Preview</button>
+          <button type="button" id="publish-btn">Publish</button>
+          <span class="hint" id="publish-note"></span>
+        </div>
+      </form>
 
+      <aside id="status" hidden></aside>
+
+      <h2>Drafts</h2>
+      <table>
+        <thead><tr><th>Episode</th><th>Events</th><th>Updated</th><th></th></tr></thead>
+        <tbody id="drafts"></tbody>
+      </table>
+
+      <h2>Published</h2>
+      <table>
+        <thead><tr><th>Event</th><th>Relays</th><th></th></tr></thead>
+        <tbody id="published"></tbody>
+      </table>
     </main>
 
     <script>
-      // Wallpaper, not architecture: any theme can be swapped without touching logic.
-      const theme = new URLSearchParams(location.search).get("theme");
-      if (theme) document.documentElement.dataset.theme = theme;
-
       // Plain JS. No build step, no framework, and no validation logic: the server decides
       // what is valid, this only renders what it says (AGENTS.md rule 3).
-      const fieldsEl = document.getElementById("fields");
-      const statusEl = document.getElementById("status");
-      const draftsEl = document.getElementById("drafts");
-      const form = document.getElementById("form");
-      let lane = null;
-      let currentId = null;
-
-      function el(tag, props = {}, text) {
+      const el = (tag, props = {}, text) => {
         const node = document.createElement(tag);
         Object.assign(node, props);
         if (text !== undefined) node.textContent = text;
         return node;
-      }
+      };
 
-      function showStatus(html, ok) {
-        statusEl.hidden = false;
-        statusEl.innerHTML = html;
-        statusEl.classList.toggle("ok", Boolean(ok));
-        statusEl.classList.toggle("fail", !ok);
-      }
-
-      function clearErrors() {
-        for (const node of fieldsEl.querySelectorAll(".error")) node.remove();
-        for (const node of fieldsEl.querySelectorAll(".bad")) node.classList.remove("bad");
-      }
-
-      function renderErrors(errors) {
-        clearErrors();
-        for (const err of errors) {
-          const input = document.getElementById("f-" + err.where);
-          const msg = el("div", { className: "error" }, err.message);
-          if (input) {
-            input.classList.add("bad");
-            input.closest("div").appendChild(msg);
-          } else {
-            fieldsEl.appendChild(el("div", { className: "error" }, `[${err.where}] ${err.message}`));
-          }
-        }
-        statusEl.hidden = true;
-      }
-
-      // The tags said in English. The JSON is behind a toggle, because a person should be
-      // able to check this before publishing without reading Nostr.
-      function renderPreview(payload, saved = true) {
-        statusEl.hidden = false;
-        statusEl.classList.add("ok");
-        statusEl.classList.remove("fail");
-        statusEl.innerHTML = "";
-        statusEl.appendChild(
-          el("div", {}, saved
-            ? `Saved. Publishing this would sign a kind ${payload.preview.kind}, which means a public note saying:`
-            : `Publishing this draft would sign a kind ${payload.preview.kind}, which means a public note saying:`),
-        );
-        const list = el("ul");
-        for (const line of payload.preview.summary) list.appendChild(el("li", {}, line));
-        statusEl.appendChild(list);
-        if (currentId) {
-          const publishBtn = el("button", { type: "button", textContent: "Publish to " + relaysLabel() });
-          publishBtn.style.marginTop = "0.85rem";
-          publishBtn.addEventListener("click", () => publish(currentId, publishBtn));
-          statusEl.appendChild(publishBtn);
-          statusEl.appendChild(
-            el("div", { className: "hint", style: "margin-top:0.4rem" },
-              "Signed by your account and public the moment it is sent. It cannot be unsent."),
-          );
-        }
-
-        const details = el("details");
-        details.appendChild(el("summary", { className: "hint" }, "the raw tags, if you want them"));
-        const pre = el("pre", { className: "hint" }, JSON.stringify(payload.preview.tags, null, 2));
-        details.appendChild(pre);
-        statusEl.appendChild(details);
-      }
-
+      let lane = null;
       let identities = [];
       let selectedIdentity = null;
       let relaysShown = [];
+      let currentId = null;
+      /** What the user has typed, per event, so re-renders don't lose it. */
+      let bundle = { context: {}, events: {} };
+
+      const statusEl = document.getElementById("status");
+      const eventsEl = document.getElementById("events");
+      const contextEl = document.getElementById("context-fields");
+
+      function showStatus(html, ok) {
+        statusEl.hidden = false;
+        statusEl.innerHTML = "";
+        statusEl.classList.toggle("ok", Boolean(ok));
+        statusEl.classList.toggle("fail", !ok);
+        if (typeof html === "string") statusEl.innerHTML = html;
+        else statusEl.appendChild(html);
+      }
+
       function relaysLabel() {
         if (!relaysShown.length) return "…";
         const shown = relaysShown.slice(0, 2).map((r) => r.replace("wss://", "").replace(/\/$/, ""));
@@ -184,173 +172,387 @@
             selectedIdentity = identity;
             relaysShown = identity.relays || [];
             renderIdentities();
+            renderActions();
           });
           options.appendChild(button);
         }
-        const count = relaysShown.length;
         note.textContent =
           (selectedIdentity?.note ? selectedIdentity.note + " · " : "") +
           (selectedIdentity?.relaysFromPubkey
-            ? `${count} relays from its NIP-65 list`
-            : `${count} fallback relays (no NIP-65 list found)`);
+            ? `${relaysShown.length} relays from its NIP-65 list`
+            : `${relaysShown.length} fallback relays (no NIP-65 list found)`);
       }
 
-      async function publish(draftId, button) {
-        if (!confirm("Publish this? A signed event on a public relay cannot be unpublished.")) return;
-        button.disabled = true;
-        button.textContent = "Publishing…";
-        const res = await fetch(`/api/drafts/${draftId}/publish`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ confirm: true, identity: selectedIdentity?.id }),
-        });
-        const payload = await res.json();
-        statusEl.innerHTML = "";
-        statusEl.hidden = false;
-
-        if (payload.published_to && payload.published_to.length) {
-          statusEl.classList.add("ok");
-        statusEl.classList.remove("fail");
-          statusEl.appendChild(el("div", {}, "Published."));
-          const list = el("ul");
-          for (const relay of payload.published_to) list.appendChild(el("li", {}, "✅ " + relay));
-          for (const r of payload.rejected_by || []) list.appendChild(el("li", {}, `❌ ${r.relay} — ${r.reason}`));
-          statusEl.appendChild(list);
-          statusEl.appendChild(el("div", { className: "hint" }, "event " + payload.event_id));
-        } else {
-          statusEl.classList.add("fail");
-          statusEl.classList.remove("ok");
-          statusEl.appendChild(el("div", {}, "Not published."));
-          const list = el("ul");
-          for (const r of payload.rejected_by || []) list.appendChild(el("li", {}, `${r.relay} — ${r.reason}`));
-          for (const e of payload.errors || []) list.appendChild(el("li", {}, `[${e.where}] ${e.message}`));
-          statusEl.appendChild(list);
-        }
+      function renderActions() {
+        document.getElementById("publish-btn").textContent = "Publish to " + relaysLabel();
+        document.getElementById("publish-note").textContent =
+          "Signed by your account and public the moment it is sent. It cannot be unsent.";
       }
 
-      function renderLane() {
-        document.getElementById("lane-title").textContent = `Compose — ${lane.title}`;
-        document.getElementById("lane-meta").textContent =
-          `lane ${lane.id} · conventions v${lane.conventionsVersion} · kinds ${lane.kinds.join(", ")}`;
-        fieldsEl.innerHTML = "";
-        for (const field of lane.fields) {
+      function renderContext() {
+        contextEl.innerHTML = "";
+        for (const field of lane.context) {
           const wrap = el("div");
-          const label = el("label", { htmlFor: "f-" + field.key }, field.label);
+          const label = el("label", { htmlFor: "c-" + field.key }, field.label);
           if (!field.required) label.appendChild(el("span", { className: "hint" }, " (optional)"));
           if (field.hint) label.appendChild(el("span", { className: "hint" }, " — " + field.hint));
           wrap.appendChild(label);
-          const input = field.kind === "longtext"
-            ? el("textarea", { id: "f-" + field.key, name: field.key })
-            : el("input", { id: "f-" + field.key, name: field.key, type: field.kind === "url" ? "url" : "text" });
+          const input = el("input", { id: "c-" + field.key, type: "text" });
+          input.value = bundle.context[field.key] ?? "";
+          input.addEventListener("input", () => (bundle.context[field.key] = input.value));
           wrap.appendChild(input);
-          fieldsEl.appendChild(wrap);
+          contextEl.appendChild(wrap);
         }
       }
 
-      function values() {
-        const out = {};
-        for (const field of lane.fields) {
-          const input = document.getElementById("f-" + field.key);
-          if (input) out[field.key] = input.value;
+      function renderEvents() {
+        eventsEl.innerHTML = "";
+        const fieldset = el("fieldset");
+        fieldset.appendChild(el("legend", {}, "Events"));
+        for (const spec of lane.events) {
+          const state = (bundle.events[spec.id] ??= {
+            enabled: spec.defaultOn,
+            attach: spec.attachDefault,
+            reference: spec.reference?.defaultOn ?? false,
+            fields: {},
+          });
+
+          const card = el("div", { className: "event-card" });
+          if (!state.enabled) card.classList.add("off");
+
+          const head = el("div", { className: "event-head" });
+          const include = el("input", { type: "checkbox", id: "e-" + spec.id });
+          include.checked = state.enabled;
+          include.addEventListener("change", () => {
+            state.enabled = include.checked;
+            renderEvents();
+            renderPreviewSoon();
+          });
+          const headLabel = el("label", { htmlFor: "e-" + spec.id, style: "margin:0;text-transform:none;letter-spacing:0;font-size:1rem" }, spec.label);
+          head.append(include, headLabel, el("span", { className: "kind" }, "kind " + spec.kind));
+          card.appendChild(head);
+          card.appendChild(el("p", { className: "event-desc" }, spec.description));
+
+          const switches = el("div", { className: "switches" });
+          const attachWrap = el("label", { className: "switch" });
+          const attach = el("input", { type: "checkbox" });
+          attach.checked = state.attach;
+          attach.addEventListener("change", () => {
+            state.attach = attach.checked;
+            renderEvents();
+            renderPreviewSoon();
+          });
+          attachWrap.append(attach, el("span", {}, "attached to the show (adds the episode ids)"));
+          switches.appendChild(attachWrap);
+
+          if (spec.reference) {
+            const refWrap = el("label", { className: "switch" });
+            const ref = el("input", { type: "checkbox" });
+            ref.checked = Boolean(state.reference);
+            ref.addEventListener("change", () => {
+              state.reference = ref.checked;
+              renderPreviewSoon();
+            });
+            refWrap.append(ref, el("span", {}, spec.reference.label));
+            switches.appendChild(refWrap);
+          }
+          card.appendChild(switches);
+
+          for (const field of spec.fields) {
+            const wrap = el("div");
+            const label = el("label", { htmlFor: `f-${spec.id}-${field.key}` }, field.label);
+            if (!field.required) label.appendChild(el("span", { className: "hint" }, " (optional)"));
+            wrap.appendChild(label);
+            const input = field.kind === "longtext"
+              ? el("textarea", { id: `f-${spec.id}-${field.key}` })
+              : el("input", { id: `f-${spec.id}-${field.key}`, type: "text" });
+            input.value = state.fields[field.key] ?? "";
+            input.addEventListener("input", () => {
+              state.fields[field.key] = input.value;
+              renderPreviewSoon();
+            });
+            wrap.appendChild(input);
+            card.appendChild(wrap);
+          }
+
+          const preview = el("div", { className: "preview", id: "preview-" + spec.id });
+          card.appendChild(preview);
+          fieldset.appendChild(card);
         }
-        return out;
+        eventsEl.appendChild(fieldset);
       }
 
-      function fill(fields) {
-        for (const field of lane.fields) {
-          const input = document.getElementById("f-" + field.key);
-          if (input) input.value = fields[field.key] ?? "";
+      function renderPreviewPayload(events) {
+        for (const spec of lane.events) {
+          const box = document.getElementById("preview-" + spec.id);
+          if (!box) continue;
+          box.innerHTML = "";
+          const built = events?.find((e) => e.id === spec.id);
+          if (!built || !built.enabled) {
+            box.appendChild(el("p", { className: "hint", style: "margin:0" }, "not included"));
+            continue;
+          }
+          box.appendChild(el("h4", {}, "will publish"));
+          const list = el("ul");
+          for (const line of built.summary) list.appendChild(el("li", {}, line));
+          box.appendChild(list);
+          const details = el("details");
+          details.appendChild(el("summary", { className: "hint" }, "the raw tags"));
+          details.appendChild(el("pre", { className: "hint" }, JSON.stringify(built.tags, null, 2)));
+          box.appendChild(details);
         }
       }
+
+      let previewTimer = null;
+      function renderPreviewSoon() {
+        clearTimeout(previewTimer);
+        previewTimer = setTimeout(fetchPreview, 250);
+      }
+
+      async function fetchPreview() {
+        try {
+          const res = await fetch("/api/preview", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ bundle, identity: selectedIdentity?.id }),
+          });
+          const payload = await res.json();
+          renderPreviewPayload(payload.events || []);
+          if (payload.errors?.length) {
+            const list = el("ul");
+            for (const err of payload.errors) {
+              list.appendChild(el("li", {}, `[${err.event ? err.event + " · " : ""}${err.where}] ${err.message}`));
+            }
+            const box = el("div");
+            box.appendChild(el("strong", {}, "Not ready to publish:"));
+            box.appendChild(list);
+            showStatus(box, false);
+          } else if (!statusEl.classList.contains("ok")) {
+            statusEl.hidden = true;
+          }
+        } catch {
+          /* preview is a convenience; Save still validates server-side */
+        }
+      }
+
+      async function loadFeed() {
+        try {
+          const feed = await (await fetch("/api/feed")).json();
+          const picker = document.getElementById("episode-picker");
+          document.getElementById("feed-hint").textContent =
+            feed.title ? `— from “${feed.title}” (${feed.episodes.length} episodes)` : "— from your RSS feed";
+          for (const ep of feed.episodes) {
+            const option = el("option", { value: ep.guid }, `${ep.title}${ep.published ? " · " + new Date(ep.published).toLocaleDateString() : ""}`);
+            option.dataset.audio = ep.audioUrl;
+            picker.appendChild(option);
+          }
+          if (feed.podcastGuid && !bundle.context.podcastGuid) {
+            bundle.context.podcastGuid = feed.podcastGuid;
+            renderContext();
+          }
+          picker.addEventListener("change", () => {
+            const chosen = picker.selectedOptions[0];
+            if (!chosen || !chosen.value) return;
+            bundle.context.itemGuid = chosen.value;
+            bundle.context.audioUrl = chosen.dataset.audio || "";
+            if (feed.podcastGuid) bundle.context.podcastGuid = feed.podcastGuid;
+            renderContext();
+            renderPreviewSoon();
+          });
+        } catch {
+          /* the feed is a convenience */
+        }
+      }
+
+      function valuesToBundle() {
+        return bundle;
+      }
+
+      async function save() {
+        const res = await fetch("/api/drafts", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: currentId ?? undefined, bundle: valuesToBundle(), identity: selectedIdentity?.id }),
+        });
+        const payload = await res.json();
+        if (!res.ok) {
+          const list = el("ul");
+          for (const err of payload.errors || [{ where: "form", message: "unknown error" }]) {
+            list.appendChild(el("li", {}, `[${err.event ? err.event + " · " : ""}${err.where}] ${err.message}`));
+          }
+          const box = el("div");
+          box.appendChild(el("strong", {}, "Not saved:"));
+          box.appendChild(list);
+          showStatus(box, false);
+          return null;
+        }
+        currentId = payload.draft.id;
+        await loadDrafts();
+        return payload;
+      }
+
+      document.getElementById("form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const payload = await save();
+        if (payload) showStatus(`Saved <code>${payload.draft.id}</code>.`, true);
+      });
+
+      document.getElementById("preview-btn").addEventListener("click", async () => {
+        await save();
+        await fetchPreview();
+      });
+
+      document.getElementById("publish-btn").addEventListener("click", async () => {
+        const saved = await save();
+        if (!saved) return;
+        if (!confirm("Publish now? A signed event on a public relay cannot be unpublished.")) return;
+
+        const button = document.getElementById("publish-btn");
+        button.disabled = true;
+        button.textContent = "Publishing…";
+        try {
+          const res = await fetch(`/api/drafts/${currentId}/publish`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ confirm: true, identity: selectedIdentity?.id }),
+          });
+          const payload = await res.json();
+          const box = el("div");
+          if (payload.results?.length) {
+            box.appendChild(el("strong", {}, payload.ok ? "Published." : "Partly published."));
+            for (const result of payload.results) {
+              box.appendChild(el("div", { style: "margin-top:0.6rem;font-weight:600" }, `${result.label} (kind ${result.kind})`));
+              const list = el("ul");
+              for (const relay of result.published_to) list.appendChild(el("li", {}, "✅ " + relay));
+              for (const r of result.rejected_by) list.appendChild(el("li", {}, `❌ ${r.relay} — ${r.reason}`));
+              for (const e of result.errors) list.appendChild(el("li", {}, `[${e.where}] ${e.message}`));
+              box.appendChild(list);
+              if (result.event_id) box.appendChild(el("div", { className: "hint" }, "event " + result.event_id));
+            }
+          } else {
+            box.appendChild(el("strong", {}, "Nothing published."));
+            const list = el("ul");
+            for (const e of payload.errors || []) list.appendChild(el("li", {}, `[${e.where}] ${e.message}`));
+            box.appendChild(list);
+          }
+          showStatus(box, Boolean(payload.ok));
+          await loadPublished();
+        } finally {
+          button.disabled = false;
+          renderActions();
+        }
+      });
 
       async function loadDrafts() {
-        const res = await fetch("/api/drafts");
-        const { drafts } = await res.json();
-        draftsEl.innerHTML = "";
+        const { drafts } = await (await fetch("/api/drafts")).json();
+        const body = document.getElementById("drafts");
+        body.innerHTML = "";
         for (const d of drafts) {
+          const ctx = d.fields.context || {};
+          const included = Object.entries(d.fields.events || {})
+            .filter(([, state]) => state.enabled)
+            .map(([id]) => id);
           const tr = el("tr");
-          const title = d.fields.title || "(untitled)";
-          tr.appendChild(el("td", {}, title));
-          tr.appendChild(el("td", { className: "hint" }, d.fields.itemGuid || "—"));
+          tr.appendChild(el("td", {}, ctx.itemGuid || "(no episode)"));
+          tr.appendChild(el("td", { className: "hint" }, included.join(" + ") || "—"));
           tr.appendChild(el("td", { className: "hint" }, new Date(d.updated_at).toLocaleString()));
-          const actions = el("td");
-          const open = el("button", { type: "button", textContent: "Open" });
+          const actions = el("td", { className: "row-actions" });
+          const open = el("button", { type: "button", className: "ghost", textContent: "Open" });
           open.addEventListener("click", () => {
             currentId = d.id;
-            fill(d.fields);
-            showStatus(`editing <code>${d.id}</code>`, true);
+            bundle = { context: d.fields.context || {}, events: d.fields.events || {} };
+            renderContext();
+            renderEvents();
+            fetchPreview();
+            showStatus(`Editing <code>${d.id}</code>.`, true);
           });
           actions.appendChild(open);
           tr.appendChild(actions);
-          draftsEl.appendChild(tr);
+          body.appendChild(tr);
         }
         if (!drafts.length) {
           const tr = el("tr");
           tr.appendChild(el("td", { className: "hint", colSpan: 4 }, "No drafts yet."));
-          draftsEl.appendChild(tr);
+          body.appendChild(tr);
         }
       }
 
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const res = await fetch("/api/drafts", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: currentId ?? undefined, fields: values() }),
-        });
-        const payload = await res.json();
-        if (!res.ok) {
-          renderErrors(payload.errors || [{ where: "form", message: "unknown error" }]);
-          return;
+      async function loadPublished() {
+        const body = document.getElementById("published");
+        body.innerHTML = "";
+        const { drafts } = await (await fetch("/api/drafts")).json();
+        const rows = [];
+        for (const d of drafts) {
+          const { publishes } = await (await fetch(`/api/drafts/${d.id}/publishes`)).json();
+          for (const p of publishes) rows.push(p);
         }
-        clearErrors();
-        currentId = payload.draft.id;
-        renderPreview(payload);
-        await loadDrafts();
-      });
-
-      // The podcast GUID is a fact about the show, not something to retype per draft.
-      async function prefillFromFeed() {
-        try {
-          const feed = await (await fetch("/api/feed")).json();
-          const input = document.getElementById("f-podcastGuid");
-          if (feed.podcastGuid && input && !input.value) input.value = feed.podcastGuid;
-          const meta = document.getElementById("lane-meta");
-          if (feed.title) meta.textContent += ` · feed "${feed.title}" (${feed.episodes.length} episodes)`;
-        } catch {
-          /* the feed is a convenience; the form still works without it */
+        rows.sort((a, b) => b.created_at - a.created_at);
+        for (const p of rows.slice(0, 8)) {
+          const tr = el("tr");
+          tr.appendChild(el("td", {}, `kind ${p.kind} · ${p.event_id.slice(0, 12)}…`));
+          tr.appendChild(el("td", { className: "hint" }, `${p.published_to.length} relays${p.rejected_by.length ? `, ${p.rejected_by.length} refused` : ""}`));
+          const links = el("td");
+          if (p.published_to.length) {
+            const a = el("a", { href: `https://primal.net/e/${p.event_id}`, target: "_blank", rel: "noreferrer",
+                                 style: "color:var(--accent)" }, "open");
+            links.appendChild(a);
+          }
+          tr.appendChild(links);
+          body.appendChild(tr);
+        }
+        if (!rows.length) {
+          const tr = el("tr");
+          tr.appendChild(el("td", { className: "hint", colSpan: 3 }, "Nothing published yet."));
+          body.appendChild(tr);
         }
       }
 
       (async () => {
         lane = await (await fetch("/api/lane")).json();
-        relaysShown = lane.relays || [];
-        renderLane();
+        document.getElementById("lane-title").textContent = `Compose — ${lane.title}`;
+        document.getElementById("lane-meta").textContent =
+          `lane ${lane.id} · conventions v${lane.conventionsVersion} · ` +
+          lane.events.map((e) => `${e.label} (kind ${e.kind})`).join(" + ");
+
+        for (const spec of lane.events) {
+          bundle.events[spec.id] = {
+            enabled: spec.defaultOn,
+            attach: spec.attachDefault,
+            reference: spec.reference?.defaultOn ?? false,
+            fields: {},
+          };
+        }
 
         try {
           const data = await (await fetch("/api/identities")).json();
           identities = data.identities || [];
           selectedIdentity = identities[0] ?? null;
-          relaysShown = selectedIdentity?.relays || relaysShown;
+          relaysShown = selectedIdentity?.relays || [];
           renderIdentities();
         } catch {
           /* the form still saves without a chooser */
         }
-        await prefillFromFeed();
-        await loadDrafts();
 
-        // ?draft=<id> opens a saved draft, including what it would publish.
-        const id = new URLSearchParams(location.search).get("draft");
-        if (id) {
-          const res = await fetch("/api/drafts/" + id);
+        renderContext();
+        renderEvents();
+        renderActions();
+        await loadFeed();
+        await loadDrafts();
+        await loadPublished();
+
+        // ?draft=<id> opens a saved bundle, including its previews.
+        const requested = new URLSearchParams(location.search).get("draft");
+        if (requested) {
+          const res = await fetch("/api/drafts/" + requested);
           if (res.ok) {
             const { draft } = await res.json();
             currentId = draft.id;
-            fill(draft.fields);
-            const preview = await (await fetch(`/api/drafts/${id}/preview`)).json();
-            renderPreview({ preview: preview.preview }, false);
+            bundle = { context: draft.fields.context || {}, events: draft.fields.events || {} };
+            renderContext();
+            renderEvents();
           }
         }
+        fetchPreview();
       })();
     </script>
   </body>

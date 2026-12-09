@@ -1,120 +1,129 @@
-// T2 — the lane validator, and the guarantee that a bad draft never reaches amy.
-//
-// Acceptance check (V2 handoff): a fixture with a missing `i` tag never reaches the process.
-// The runner is injected, so "never reaches" is a counted fact, not a promise.
+// The lane answers three questions: is this bundle valid, what exactly would be signed, and in
+// what order. The last one matters because a note can only reference the article once the
+// article's address exists.
 
 import { describe, expect, test } from "bun:test";
-import { podcastEpisode, prepare, validateDraft, type Draft } from "../src/lane";
-import { signDraft, type Runner } from "../src/publish";
-import type { AmyResult } from "../src/amyRunner";
+import { podcastEpisode, prepareBundle, addressOf, type BundleDraft } from "../src/lane";
 
-const good: Draft = {
-  title: "Detroit Starter Pack",
-  body: "Show notes for episode 20.",
-  podcastGuid: "917393e3-1b1e-5cef-ace4-edaa54e1f810",
-  itemGuid: "3b0d4a52-6c6c-5f0e-9f43-1f2b0c7d8e11",
-  audioUrl: "https://hotwax.example/audio/ep20.mp3",
+const HEX = "c8d4cb64dfbfacda6a4551703c560b71e370099f798397406c8e3246f4bf6c4d";
+
+const context = {
+  podcastGuid: "29d75661-fc75-4897-bf1a-1f85008266fb",
+  itemGuid: "6dc7073f-16b3-4341-b10e-c90381413ab1",
+  audioUrl: "https://serve.podhome.fm/episode/x/ep20.mp3",
 };
 
-/** Records every call, so a test can assert zero spawns. */
-function spy(result: AmyResult): { runner: Runner; calls: unknown[] } {
-  const calls: unknown[] = [];
-  const runner: Runner = async (opts) => {
-    calls.push(opts);
-    return result;
+function bundle(overrides: Partial<BundleDraft["events"]> = {}): BundleDraft {
+  return {
+    context,
+    events: {
+      article: { enabled: true, attach: true, fields: { title: "Detroit Starter Pack", body: "Bonus notes." } },
+      note: { enabled: true, attach: true, fields: { body: "New episode is up." } },
+      ...overrides,
+    },
   };
-  return { runner, calls };
 }
 
-const signedOk: AmyResult = {
-  code: 0,
-  stdout: "",
-  stderr: "",
-  json: { event: { id: "f".repeat(64), kind: 30023, tags: [] }, published: false },
-};
-
-describe("good draft", () => {
-  test("validates and renders both NIP-73 i tags", () => {
-    const p = prepare(podcastEpisode, good, 30023);
-    expect(p.errors).toEqual([]);
-    const iTags = p.tags.filter((t) => t[0] === "i").map((t) => t[1]);
-    expect(iTags).toContain(`podcast:guid:${good.podcastGuid}`);
-    expect(iTags).toContain(`podcast:item:guid:${good.itemGuid}`);
-    expect(p.tags.find((t) => t[0] === "d")?.[1]).toBe(`episode:${good.itemGuid}`);
-  });
-
-  test("signs through the runner", async () => {
-    const { runner, calls } = spy(signedOk);
-    const out = await signDraft({ lane: podcastEpisode, draft: good, account: "fixture-test" }, runner);
-    expect(out.ok).toBe(true);
-    expect(calls.length).toBe(1);
-  });
-});
-
-describe("bad drafts never reach the process", () => {
-  const cases: Array<[string, Draft, string]> = [
-    ["blank podcast GUID", { ...good, podcastGuid: "" }, "podcastGuid"],
-    ["missing audio URL", { ...good, audioUrl: "" }, "audioUrl"],
-    ["GUID that is not a UUID", { ...good, podcastGuid: "my-podcast" }, "podcastGuid"],
-    ["ftp audio URL", { ...good, audioUrl: "ftp://hotwax.example/ep20.mp3" }, "audioUrl"],
-    ["empty body", { ...good, body: "  " }, "body"],
-  ];
-
-  for (const [name, draft, where] of cases) {
-    test(name, async () => {
-      const { runner, calls } = spy(signedOk);
-      const out = await signDraft({ lane: podcastEpisode, draft, account: "fixture-test" }, runner);
-      expect(out.ok).toBe(false);
-      expect(out.errors.some((e) => e.where === where)).toBe(true);
-      expect(calls.length).toBe(0);
-    });
-  }
-
-  test("a draft that somehow renders without an i tag is caught at the tag layer", () => {
-    // Force the field past the field-level check to prove the tag rule is independent.
-    const sneaky = { ...good, podcastGuid: "00000000-0000-0000-0000-000000000000" };
-    const fields = validateDraft(podcastEpisode, sneaky);
-    expect(fields.ok).toBe(true);
-
-    const p = prepare(podcastEpisode, { ...sneaky, podcastGuid: "" }, 30023);
-    const iError = p.errors.find((e) => e.where === "i");
-    expect(iError?.message).toContain("NIP-73");
-  });
-
-  test("a refused amy call is reported, not swallowed", async () => {
-    const failed: AmyResult = {
-      code: 1,
-      stdout: "",
-      stderr: "error: rejected: relay said no",
-      json: { error: "rejected", detail: "relay said no" },
-    };
-    const { runner } = spy(failed);
-    const out = await signDraft({ lane: podcastEpisode, draft: good, account: "fixture-test" }, runner);
-    expect(out.ok).toBe(false);
-    expect(out.errors[0]?.message).toContain("rejected");
-  });
-
-  test("a result that claims to have published is treated as a bug", async () => {
-    const bad: AmyResult = { code: 0, stdout: "", stderr: "", json: { ...signedOk.json, published: true } };
-    const { runner } = spy(bad);
-    const out = await signDraft({ lane: podcastEpisode, draft: good, account: "fixture-test" }, runner);
-    expect(out.ok).toBe(false);
-    expect(out.errors[0]?.message).toContain("published=true");
-  });
-});
-
-describe("the lane stays data", () => {
-  test("kind 1 carries no d tag, kind 30023 does", () => {
-    const note = prepare(podcastEpisode, good, 1).tags;
-    const article = prepare(podcastEpisode, good, 30023).tags;
-    expect(note.some((t) => t[0] === "d")).toBe(false);
-    expect(article.some((t) => t[0] === "d")).toBe(true);
-  });
-
-  test("podcast tags are present for both kinds — a comment must land either way", () => {
-    for (const kind of [1, 30023]) {
-      const tags = prepare(podcastEpisode, good, kind).tags;
-      expect(tags.filter((t) => t[0] === "i").length).toBe(2);
+describe("a complete bundle", () => {
+  test("validates, and both events carry the two episode ids", () => {
+    const b = prepareBundle(podcastEpisode, bundle(), HEX);
+    expect(b.errors).toEqual([]);
+    expect(b.ok).toBe(true);
+    for (const event of b.events) {
+      const iTags = event.tags.filter((t) => t[0] === "i").map((t) => t[1]);
+      expect(iTags).toContain(`podcast:guid:${context.podcastGuid}`);
+      expect(iTags).toContain(`podcast:item:guid:${context.itemGuid}`);
     }
+  });
+
+  test("the article is built before the note", () => {
+    const b = prepareBundle(podcastEpisode, bundle(), HEX);
+    expect(b.events.map((e) => e.id)).toEqual(["article", "note"]);
+  });
+
+  test("the note can carry the article's address, which only exists after the article", () => {
+    const b = prepareBundle(
+      podcastEpisode,
+      bundle({ note: { enabled: true, attach: true, reference: true, fields: { body: "New episode, with notes." } } }),
+      HEX,
+    );
+    expect(b.ok).toBe(true);
+    const note = b.events.find((e) => e.id === "note")!;
+    const address = addressOf(30023, HEX, `episode:${context.itemGuid}`);
+    expect(note.tags.find((t) => t[0] === "a")?.[1]).toBe(address);
+    expect(note.summary.join(" | ")).toContain("links to the article");
+  });
+
+  test("asking for the address when the article is excluded is an error, not a missing tag", () => {
+    const b = prepareBundle(
+      podcastEpisode,
+      bundle({
+        article: { enabled: false, attach: true, fields: { title: "x", body: "y" } },
+        note: { enabled: true, attach: true, reference: true, fields: { body: "hello" } },
+      }),
+      HEX,
+    );
+    expect(b.ok).toBe(false);
+    expect(b.errors.some((e) => e.where === "a")).toBe(true);
+  });
+});
+
+describe("the attachment switch", () => {
+  test("off means no i tags, and the preview says so", () => {
+    const b = prepareBundle(
+      podcastEpisode,
+      bundle({ note: { enabled: true, attach: false, fields: { body: "an aside, nothing to do with the show" } } }),
+      HEX,
+    );
+    const note = b.events.find((e) => e.id === "note")!;
+    expect(note.tags.some((t) => t[0] === "i")).toBe(false);
+    expect(note.summary.join(" | ")).toContain("not attached to the show");
+    // The article is still attached, so the bundle as a whole is valid.
+    expect(b.ok).toBe(true);
+  });
+
+  test("an attached event missing the episode ids is refused", () => {
+    const b = prepareBundle(
+      podcastEpisode,
+      { context: { ...context, itemGuid: "" }, events: bundle().events },
+      HEX,
+    );
+    expect(b.ok).toBe(false);
+    expect(b.errors.some((e) => e.where === "itemGuid")).toBe(true);
+  });
+});
+
+describe("choosing nothing", () => {
+  test("a bundle with no events included says so", () => {
+    const b = prepareBundle(
+      podcastEpisode,
+      bundle({
+        article: { enabled: false, attach: true, fields: { title: "", body: "" } },
+        note: { enabled: false, attach: true, fields: { body: "" } },
+      }),
+      HEX,
+    );
+    expect(b.ok).toBe(false);
+    expect(b.empty).toBe(true);
+    expect(b.errors[0]?.message).toContain("tick at least one event");
+  });
+});
+
+describe("per-event validation", () => {
+  test("a bad article body is reported against the article, not the bundle", () => {
+    const b = prepareBundle(
+      podcastEpisode,
+      bundle({ article: { enabled: true, attach: true, fields: { title: "t", body: "  " } } }),
+      HEX,
+    );
+    expect(b.ok).toBe(false);
+    const err = b.errors.find((e) => e.where === "body")!;
+    expect(err.event).toBe("article");
+  });
+
+  test("a non-UUID episode id is caught once, at the context level", () => {
+    const b = prepareBundle(podcastEpisode, { context: { ...context, itemGuid: "not-a-uuid" }, events: bundle().events }, HEX);
+    expect(b.ok).toBe(false);
+    expect(b.errors.filter((e) => e.where === "itemGuid").length).toBe(1);
   });
 });

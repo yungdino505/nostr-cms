@@ -7,13 +7,14 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Draft } from "./lane";
+/** A saved bundle. Shape is the lane's business, not the database's. */
+export type StoredBundle = Record<string, unknown>;
 
 export interface DraftRow {
   id: string;
   lane: string;
   conventions: number;
-  fields: Draft;
+  fields: StoredBundle;
   created_at: number;
   updated_at: number;
 }
@@ -50,7 +51,7 @@ export function openDb(path: string): Db {
 
 export function saveDraft(
   db: Db,
-  input: { id?: string; lane: string; conventions: number; fields: Draft },
+  input: { id?: string; lane: string; conventions: number; fields: StoredBundle },
 ): DraftRow {
   const now = Date.now();
   const id = input.id ?? crypto.randomUUID();
@@ -75,7 +76,7 @@ export function getDraft(db: Db, id: string): DraftRow | null {
     )
     .get(id);
   if (!row) return null;
-  return { ...row, fields: JSON.parse(row.fields) as Draft };
+  return { ...row, fields: JSON.parse(row.fields) as StoredBundle };
 }
 
 export function listDrafts(db: Db, limit = 50): DraftRow[] {
@@ -85,7 +86,7 @@ export function listDrafts(db: Db, limit = 50): DraftRow[] {
          FROM drafts ORDER BY updated_at DESC LIMIT ?1`,
     )
     .all(limit);
-  return rows.map((r) => ({ ...r, fields: JSON.parse(r.fields) as Draft }));
+  return rows.map((r) => ({ ...r, fields: JSON.parse(r.fields) as StoredBundle }));
 }
 
 export function deleteDraft(db: Db, id: string): boolean {

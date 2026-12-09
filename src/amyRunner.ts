@@ -58,6 +58,11 @@ export async function runAmy(opts: AmyOptions): Promise<AmyResult> {
   const cmd = [
     java,
     "-Djava.awt.headless=true",
+    // Without these, amy writes JSON using the Windows default charset and non-ASCII comes
+    // back mangled. (Input is still lossy — see src/verify.ts.)
+    "-Dstdout.encoding=UTF-8",
+    "-Dstderr.encoding=UTF-8",
+    "-Dstdin.encoding=UTF-8",
     "-cp",
     join(root, "lib", "*"),
     "com.vitorpamplona.amethyst.cli.MainKt",

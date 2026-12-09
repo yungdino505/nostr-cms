@@ -27,12 +27,29 @@ Read it before changing direction — it holds the decisions and the reasons.
   generated from `GET /api/lane` — no field list is duplicated in HTML. `/?draft=<id>` opens a
   saved draft and shows what it would publish.
 
-- **T6 — publish from the UI.** Done, against the fixture account. The preview panel has a
+- **T6 — publish a bundle.** Done, against the fixture account. A bundle is one or more events
+  (article + note) with independent bodies, an "attached to the show" switch each, and an
+  optional note→article link. Signed in build order, published per event, reported per relay.
+- **T6.5 — the encode guard.** Every signed event is re-hashed per NIP-01 and its text compared
+  with what we asked for (`src/verify.ts`) before it may reach a relay. The preview panel has a
   Publish button; `POST /api/drafts/:id/publish` requires `{"confirm": true}`, signs, publishes
   to `config.relays`, and stores `published_to` / `rejected_by` per relay in SQLite. A real
   publish with the owner's identity still waits on T4.
 
 Nothing else exists yet: no bunker pairing, and no kind 1 note (only the 30023 companion).
+
+## The encoding trap (fixed, guarded)
+
+amy writes its JSON using the platform default charset. On Windows that mangled non-ASCII in
+the output: an em dash came back as U+FFFD, the event was signed over the mangled text, and
+`amy verify` reported `id_ok: false` when the event was fed back — a silently corrupt publish.
+
+Two layers now:
+- `amyRunner` passes `-Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Dstdin.encoding=UTF-8`.
+- `src/verify.ts` recomputes the NIP-01 id and compares returned text with requested text. A
+  mismatch is a refusal with a readable reason, never a publish.
+
+`NONASCII=1 bun run sign-draft` exercises it.
 
 ## amy 1.22.0 quirks found in use
 
@@ -66,7 +83,7 @@ PATH — pinning is the point (decision 11: bump, run the fixture, commit).
 bun install                 # no deps yet; keeps the lockfile honest
 bun test                    # validator + the "nothing reaches amy" guarantee
 bun run sign-fixture        # T1 acceptance check
-bun run sign-draft          # T1 + T2 end to end: lane -> amy -> verify
+bun run sign-draft          # bundle -> validate -> sign -> verify (add NONASCII=1 to test the guard)
 bun run publish-test        # T3: publishes to a real relay (idempotent; --new to mint another)
 bun run feed                # print the show's real GUIDs (bun run feed <rss-url>)
 bun run dev                 # T5: server + compose form on http://127.0.0.1:8787
