@@ -185,7 +185,8 @@
 }
 /* REAPER edits text on light fields, so inputs need their own ink. */
 [data-theme="reaper"] input,
-[data-theme="reaper"] textarea { color: #1e2222; border-radius: 2px; }
+[data-theme="reaper"] textarea,
+[data-theme="reaper"] select { color: #1e2222; border-radius: 2px; }
 [data-theme="reaper"] aside { border: 1px solid #1f1f1f; }
 [data-theme="reaper"] button { border-color: #5a5a5a; }
 
@@ -233,8 +234,10 @@
 /* REAPER edits on light fields, so both green variants need their own input ink. */
 [data-theme="reaper-green"] input,
 [data-theme="reaper-green"] textarea,
+[data-theme="reaper-green"] select,
 [data-theme="reaper-pine"] input,
-[data-theme="reaper-pine"] textarea { color: #1b241e; border-radius: 2px; }
+[data-theme="reaper-pine"] textarea,
+[data-theme="reaper-pine"] select { color: #1b241e; border-radius: 2px; }
 [data-theme="reaper-green"] aside,
 [data-theme="reaper-pine"] aside { border: 1px solid var(--rule); }
 
@@ -261,5 +264,6 @@
   --shadow: inset 0 1px 0 #4a6b55;
 }
 [data-theme="reaper-mix"] input,
-[data-theme="reaper-mix"] textarea { color: #1b241e; border-radius: 2px; }
+[data-theme="reaper-mix"] textarea,
+[data-theme="reaper-mix"] select { color: #1b241e; border-radius: 2px; }
 [data-theme="reaper-mix"] aside { border: 1px solid #1c2a22; }

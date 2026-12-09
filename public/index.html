@@ -41,6 +41,8 @@
       .row-actions { text-align: right; }
       .row-actions button { padding: 0.35rem 0.75rem; font-size: 0.8rem; }
 
+      .lane-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin: 0 0 0.75rem; }
+      .lane-select { width: auto; min-width: 14rem; }
       .identity-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin: 0 0 1.25rem;
                       padding: 0.6rem 0.75rem; border: 1px solid var(--rule); border-left: 4px solid var(--accent);
                       background: var(--panel); border-radius: var(--radius); }
@@ -79,6 +81,12 @@
       <h1 id="lane-title">Compose</h1>
       <p class="meta" id="lane-meta"></p>
 
+      <div class="lane-bar">
+        <label for="lane-picker" class="identity-label">Composing</label>
+        <select id="lane-picker" class="lane-select"></select>
+        <span class="hint" id="lane-hint"></span>
+      </div>
+
       <div id="identity-bar" class="identity-bar" hidden>
         <span class="identity-label">Publishing as</span>
         <div id="identity-options" class="identity-options"></div>
@@ -86,7 +94,7 @@
       </div>
 
       <form id="form" novalidate>
-        <fieldset>
+        <fieldset id="episode-fieldset">
           <legend>Episode</legend>
           <label for="episode-picker">Pick an episode <span class="hint" id="feed-hint">— from your RSS feed</span></label>
           <select id="episode-picker">
@@ -131,6 +139,8 @@
       };
 
       let lane = null;
+      let lanes = [];
+      let laneId = null;
       let identities = [];
       let selectedIdentity = null;
       let relaysShown = [];
@@ -234,16 +244,33 @@
           card.appendChild(el("p", { className: "event-desc" }, spec.description));
 
           const switches = el("div", { className: "switches" });
-          const attachWrap = el("label", { className: "switch" });
-          const attach = el("input", { type: "checkbox" });
-          attach.checked = state.attach;
-          attach.addEventListener("change", () => {
-            state.attach = attach.checked;
-            renderEvents();
-            renderPreviewSoon();
-          });
-          attachWrap.append(attach, el("span", {}, "attached to the show (adds the episode ids)"));
-          switches.appendChild(attachWrap);
+
+          // Only offer the attachment switch where it changes something.
+          if (spec.tags.some((t) => t.episode)) {
+            const attachWrap = el("label", { className: "switch" });
+            const attach = el("input", { type: "checkbox" });
+            attach.checked = state.attach;
+            attach.addEventListener("change", () => {
+              state.attach = attach.checked;
+              renderEvents();
+              renderPreviewSoon();
+            });
+            attachWrap.append(attach, el("span", {}, "attached to the show (adds the episode ids)"));
+            switches.appendChild(attachWrap);
+          }
+
+          for (const toggleSpec of spec.toggles ?? []) {
+            const wrap = el("label", { className: "switch" });
+            const input = el("input", { type: "checkbox" });
+            state.toggles ??= {};
+            input.checked = Boolean(state.toggles[toggleSpec.id]);
+            input.addEventListener("change", () => {
+              state.toggles[toggleSpec.id] = input.checked;
+              renderPreviewSoon();
+            });
+            wrap.append(input, el("span", {}, toggleSpec.label));
+            switches.appendChild(wrap);
+          }
 
           if (spec.reference) {
             const refWrap = el("label", { className: "switch" });
@@ -314,7 +341,7 @@
           const res = await fetch("/api/preview", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ bundle, identity: selectedIdentity?.id }),
+            body: JSON.stringify({ lane: laneId, bundle, identity: selectedIdentity?.id }),
           });
           const payload = await res.json();
           renderPreviewPayload(payload.events || []);
@@ -335,6 +362,34 @@
         }
       }
 
+      async function loadLane(id, opts = {}) {
+        lane = await (await fetch(`/api/lane?lane=${encodeURIComponent(id)}`)).json();
+        laneId = lane.id;
+        document.getElementById("lane-title").textContent = `Compose — ${lane.title}`;
+        document.getElementById("lane-meta").textContent =
+          `lane ${lane.id} · conventions v${lane.conventionsVersion} · ` +
+          lane.events.map((e) => `${e.label} (kind ${e.kind})`).join(" + ");
+
+        // Fresh bundle for this lane.
+        bundle = { context: {}, events: {} };
+        for (const spec of lane.events) {
+          bundle.events[spec.id] = {
+            enabled: spec.defaultOn,
+            attach: spec.attachDefault,
+            reference: spec.reference?.defaultOn ?? false,
+            toggles: Object.fromEntries((spec.toggles ?? []).map((t) => [t.id, t.defaultOn])),
+            fields: {},
+          };
+        }
+        currentId = null;
+        renderContext();
+        renderEvents();
+        // Only the episode lane has feed-backed context; merch has none.
+        document.getElementById("episode-fieldset").hidden = lane.context.length === 0;
+        if (lane.context.length) await loadFeed();
+        if (!opts.skipPreview) fetchPreview();
+      }
+
       async function loadFeed() {
         try {
           const feed = await (await fetch("/api/feed")).json();
@@ -346,7 +401,7 @@
             option.dataset.audio = ep.audioUrl;
             picker.appendChild(option);
           }
-          if (feed.podcastGuid && !bundle.context.podcastGuid) {
+          if (lane.context.some((f) => f.key === "podcastGuid") && feed.podcastGuid && !bundle.context.podcastGuid) {
             bundle.context.podcastGuid = feed.podcastGuid;
             renderContext();
           }
@@ -372,7 +427,7 @@
         const res = await fetch("/api/drafts", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: currentId ?? undefined, bundle: valuesToBundle(), identity: selectedIdentity?.id }),
+          body: JSON.stringify({ id: currentId ?? undefined, lane: laneId, bundle: valuesToBundle(), identity: selectedIdentity?.id }),
         });
         const payload = await res.json();
         if (!res.ok) {
@@ -508,20 +563,18 @@
       }
 
       (async () => {
-        lane = await (await fetch("/api/lane")).json();
-        document.getElementById("lane-title").textContent = `Compose — ${lane.title}`;
-        document.getElementById("lane-meta").textContent =
-          `lane ${lane.id} · conventions v${lane.conventionsVersion} · ` +
-          lane.events.map((e) => `${e.label} (kind ${e.kind})`).join(" + ");
-
-        for (const spec of lane.events) {
-          bundle.events[spec.id] = {
-            enabled: spec.defaultOn,
-            attach: spec.attachDefault,
-            reference: spec.reference?.defaultOn ?? false,
-            fields: {},
-          };
+        const data = await (await fetch("/api/lanes")).json();
+        lanes = data.lanes || [];
+        const picker = document.getElementById("lane-picker");
+        for (const entry of lanes) {
+          picker.appendChild(el("option", { value: entry.id }, `${entry.title} — ${entry.events.map((e) => e.label).join(" + ")}`));
         }
+        picker.value = lanes.some((l) => l.id === data.default) ? data.default : lanes[0]?.id;
+        picker.addEventListener("change", async () => {
+          statusEl.hidden = true;
+          await loadLane(picker.value);
+        });
+        await loadLane(picker.value);
 
         try {
           const data = await (await fetch("/api/identities")).json();
@@ -533,10 +586,7 @@
           /* the form still saves without a chooser */
         }
 
-        renderContext();
-        renderEvents();
         renderActions();
-        await loadFeed();
         await loadDrafts();
         await loadPublished();
 
@@ -546,13 +596,16 @@
           const res = await fetch("/api/drafts/" + requested);
           if (res.ok) {
             const { draft } = await res.json();
+            const picker2 = document.getElementById("lane-picker");
+            picker2.value = draft.lane;
+            await loadLane(draft.lane, { skipPreview: true });
             currentId = draft.id;
             bundle = { context: draft.fields.context || {}, events: draft.fields.events || {} };
             renderContext();
             renderEvents();
+            fetchPreview();
           }
         }
-        fetchPreview();
       })();
     </script>
   </body>

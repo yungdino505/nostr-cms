@@ -123,6 +123,17 @@ radius). `--danger` exists so an error never looks like an action: button colour
 colour are separate tokens on purpose. Adding
 one means adding a block; nothing in the page or the server knows which theme is on.
 
+## Two lanes
+
+`podcast-episode` (30023 + kind 1, NIP-73 `i` tags) and `merch-listing` (NIP-99 kind 30402).
+A lane is an object literal in `src/lane.ts` plus an entry in `config.lanes`; the form, the
+preview and the publish path are all lane-agnostic, so a third lane is data, not code.
+
+Merch, deliberately: no `location` yet (owner's call), image required because marketplace cards
+skip listings without one, and the `["t","shopstr"]` hint is a switch rather than something
+baked in. `localbitcoiners.com/market` reads `data-kinds="30402,30403"` on relays we already
+publish to (`nos.lol`, `relay.fountain.fm`, `nostr.mom`), which is how a listing gets found.
+
 ## Relays come from the identity, not from us
 
 A publish targets the selected identity's kind `10002` (NIP-65) **write** relays, fetched

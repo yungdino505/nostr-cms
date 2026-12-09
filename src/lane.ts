@@ -10,7 +10,7 @@
 export interface LaneField {
   key: string;
   label: string;
-  kind: "text" | "url" | "uuid" | "longtext";
+  kind: "text" | "url" | "uuid" | "longtext" | "lines";
   required: boolean;
   maxLength?: number;
   hint?: string;
@@ -32,6 +32,13 @@ export interface LaneTag {
   because?: string;
   /** The same tag in English, for the compose screen. */
   plain?: string;
+  /**
+   * Emit one tag per non-empty line of the field (images, categories). The value comes from
+   * `field` or `template`, and each line becomes its own tag.
+   */
+  repeat?: boolean;
+  /** Only emitted when this toggle is on for the event (e.g. "shopstr"). */
+  when?: string;
 }
 
 export interface EventReference {
@@ -56,6 +63,8 @@ export interface LaneEvent {
   fields: LaneField[];
   tags: LaneTag[];
   reference?: EventReference;
+  /** Named switches that gates tag rules via `when`. */
+  toggles?: Array<{ id: string; label: string; defaultOn: boolean }>;
 }
 
 export interface Lane {
@@ -178,6 +187,8 @@ export interface EventDraft {
   attach: boolean;
   /** Link to the referenced event, when the lane event offers one. */
   reference?: boolean;
+  /** Named switches (e.g. shopstr) that tags can be gated on. */
+  toggles?: Record<string, boolean>;
   fields: Draft;
 }
 
@@ -207,6 +218,22 @@ export interface BuiltEvent {
   errors: FieldError[];
 }
 
+/** Field kinds the generic checker cannot express; keyed by lane field key. */
+const fieldChecks: Record<string, (value: string) => string | null> = {
+  price: (value) => {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) return "Price must be a positive number (no currency symbol)";
+    return null;
+  },
+  currency: (value) => (/^[a-zA-Z]{3,5}$/.test(value) ? null : "Currency should be a short code, e.g. USD or BTC"),
+  images: (value) => {
+    const lines = value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) return "At least one image URL is required";
+    const bad = lines.filter((l) => !/^https?:\/\//i.test(l));
+    return bad.length ? `Image URLs must start with http(s): ${bad[0].slice(0, 40)}` : null;
+  },
+};
+
 function checkFields(fields: LaneField[], draft: Draft, eventId?: string): FieldError[] {
   const errors: FieldError[] = [];
   for (const field of fields) {
@@ -233,6 +260,12 @@ function checkFields(fields: LaneField[], draft: Draft, eventId?: string): Field
         event: eventId,
         message: `${field.label} is not a UUID (looks like ${value.slice(0, 12)}…). Podcasting 2.0 GUIDs are UUIDs.`,
       });
+    }
+
+    const custom = fieldChecks[field.key]?.(value);
+    if (custom) {
+      errors.push({ where: field.key, event: eventId, message: custom });
+      continue;
     }
 
     if (field.kind === "url") {
@@ -293,6 +326,7 @@ export function prepareBundle(lane: Lane, bundle: BundleDraft, pubkeyHex: string
     if (draft.enabled) {
       for (const rule of spec.tags) {
         if (rule.episode && !draft.attach) continue;
+        if (rule.when && !draft.toggles?.[rule.when]) continue;
 
         let value: string;
         if (rule.addressOf) {
@@ -316,6 +350,33 @@ export function prepareBundle(lane: Lane, bundle: BundleDraft, pubkeyHex: string
           continue;
         }
 
+        // Gated tags (e.g. the marketplace hint) only exist when their switch is on.
+        if (rule.when && !draft.toggles?.[rule.when]) continue;
+
+        const extra = (rule.extra ?? []).map((part) =>
+          typeof part === "string" ? part : (values[part.field] ?? "").trim(),
+        );
+
+        // One tag per line: images, categories.
+        if (rule.repeat) {
+          const lines = value
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean);
+          if (!lines.length) {
+            if (rule.required) {
+              eventErrors.push({
+                where: rule.tag,
+                event: spec.id,
+                message: `Missing required \`${rule.tag}\` tag` + (rule.because ? ` — ${rule.because}` : ""),
+              });
+            }
+            continue;
+          }
+          for (const line of lines) tags.push([rule.tag, line, ...extra.filter(Boolean)]);
+          continue;
+        }
+
         if (!value) {
           if (rule.required) {
             eventErrors.push({
@@ -327,9 +388,6 @@ export function prepareBundle(lane: Lane, bundle: BundleDraft, pubkeyHex: string
           continue;
         }
 
-        const extra = (rule.extra ?? []).map((part) =>
-          typeof part === "string" ? part : (values[part.field] ?? "").trim(),
-        );
         tags.push([rule.tag, value, ...extra.filter(Boolean)]);
       }
 
@@ -351,6 +409,7 @@ export function prepareBundle(lane: Lane, bundle: BundleDraft, pubkeyHex: string
 
       for (const rule of spec.tags) {
         if (rule.episode && !draft.attach) continue;
+        if (rule.when && !draft.toggles?.[rule.when]) continue;
         const source = rule.plain ?? (rule.field ? `{${rule.field}}` : rule.template ?? rule.const ?? "");
         let missing = false;
         const rendered = source.replace(/\{(\w+)\}/g, (_m, key: string) => {
@@ -365,7 +424,10 @@ export function prepareBundle(lane: Lane, bundle: BundleDraft, pubkeyHex: string
       if (spec.reference && draft.reference && builtAddresses.has(spec.reference.target)) {
         summary.push("links to the article in this bundle");
       }
-      if (!draft.attach) summary.push("not attached to the show — this stands on its own");
+      // Only meaningful where attachment is a real choice (tags gated on the episode).
+      if (!draft.attach && spec.tags.some((t) => t.episode)) {
+        summary.push("not attached to the show — this stands on its own");
+      }
     }
 
     const dTag = tags.find((t) => t[0] === "d")?.[1];
@@ -401,3 +463,105 @@ export function prepareBundle(lane: Lane, bundle: BundleDraft, pubkeyHex: string
 export function validateContext(lane: Lane, context: Draft): FieldError[] {
   return checkFields(lane.context, context);
 }
+
+/**
+ * NIP-99 classified listing — one addressable event per item, marked up so a marketplace can
+ * render it. This is the lane localbitcoiners.com's market reads (`data-kinds="30402,30403"`),
+ * and Shopstr's README claims NIP-99 too.
+ *
+ * No location: the owner asked to leave it out for now.
+ */
+export const merchListing: Lane = {
+  id: "merch-listing",
+  title: "Merch listing",
+  conventionsVersion: 1,
+  context: [],
+  events: [
+    {
+      id: "listing",
+      kind: 30402,
+      label: "Listing",
+      description:
+        "One item for sale. Addressable, so marking it sold is a revision under the same id, not a new listing.",
+      defaultOn: true,
+      order: 10,
+      attachDefault: false,
+      toggles: [{ id: "shopstr", label: "also list on Shopstr", defaultOn: false }],
+      fields: [
+        { key: "title", label: "Item name", kind: "text", required: true, maxLength: 120 },
+        {
+          key: "slug",
+          label: "Listing id",
+          kind: "text",
+          required: true,
+          maxLength: 60,
+          hint: "short and stable — changing it makes a different listing",
+        },
+        {
+          key: "body",
+          label: "Description",
+          kind: "longtext",
+          required: true,
+          hint: "markdown; this is what the buyer reads",
+        },
+        {
+          key: "images",
+          label: "Image URLs",
+          kind: "lines",
+          required: true,
+          hint: "one per line — marketplaces drop listings without an image",
+        },
+        { key: "price", label: "Price", kind: "text", required: true, hint: "number only, e.g. 25" },
+        { key: "currency", label: "Currency", kind: "text", required: true, hint: "USD, EUR, BTC…" },
+        {
+          key: "categories",
+          label: "Categories",
+          kind: "lines",
+          required: false,
+          hint: "one per line, e.g. music / apparel",
+        },
+        {
+          key: "status",
+          label: "Status",
+          kind: "text",
+          required: false,
+          hint: "active or sold — blank means active",
+        },
+      ],
+      tags: [
+        {
+          tag: "d",
+          field: "slug",
+          required: true,
+          because: "the listing id is how a later edit replaces this one instead of duplicating it",
+          plain: "listing id: {slug}",
+        },
+        { tag: "title", field: "title", required: true, plain: "named “{title}”" },
+        {
+          tag: "price",
+          field: "price",
+          required: true,
+          extra: [{ field: "currency" }],
+          plain: "priced {price} {currency}",
+        },
+        {
+          tag: "image",
+          field: "images",
+          repeat: true,
+          required: true,
+          because: "marketplace cards silently skip a listing with no image",
+          plain: "with images",
+        },
+        { tag: "t", field: "categories", repeat: true, required: false, plain: "categories: {categories}" },
+        { tag: "status", field: "status", required: false, plain: "status {status}" },
+        {
+          tag: "t",
+          const: "shopstr",
+          required: false,
+          when: "shopstr",
+          plain: "listed under shopstr's category so its market finds it",
+        },
+      ],
+    },
+  ],
+};

@@ -16,8 +16,8 @@
 //   POST /api/drafts/:id/publish  sign + publish every included event (needs {"confirm":true})
 //   GET  /api/drafts/:id/publishes  what actually went out
 
-import { podcastEpisode, prepareBundle, type BundleDraft } from "./lane";
-import { config, identities, type Identity } from "./config";
+import { prepareBundle, type BundleDraft } from "./lane";
+import { config, identities, laneFor, lanes, type Identity } from "./config";
 import { relaysFor, resolveRelays } from "./relays";
 import { pubkeyHexFor } from "./identity";
 import { publishBundle } from "./publish";
@@ -34,7 +34,8 @@ import {
   type Db,
 } from "./db";
 
-const LANE = podcastEpisode;
+// The lane is chosen per draft, not per process.
+const DEFAULT_LANE = lanes[0]!.id;
 
 export interface AppOptions {
   dbPath?: string;
@@ -121,13 +122,26 @@ export function createApp(options: AppOptions = {}) {
           : json({ error: "feed_unavailable" }, 502);
       }
 
-      if (req.method === "GET" && path === "/api/lane") {
+      if (req.method === "GET" && path === "/api/lanes") {
         return json({
-          id: LANE.id,
-          title: LANE.title,
-          conventionsVersion: LANE.conventionsVersion,
-          context: LANE.context,
-          events: LANE.events,
+          lanes: lanes.map((l) => ({
+            id: l.id,
+            title: l.title,
+            conventionsVersion: l.conventionsVersion,
+            events: l.events.map((e) => ({ id: e.id, kind: e.kind, label: e.label })),
+          })),
+          default: DEFAULT_LANE,
+        });
+      }
+
+      if (req.method === "GET" && path === "/api/lane") {
+        const lane = laneFor(url.searchParams.get("lane") ?? DEFAULT_LANE);
+        return json({
+          id: lane.id,
+          title: lane.title,
+          conventionsVersion: lane.conventionsVersion,
+          context: lane.context,
+          events: lane.events,
           feedUrl: config.feedUrl,
           relays: config.relays,
         });
@@ -143,7 +157,7 @@ export function createApp(options: AppOptions = {}) {
         } catch (err) {
           return json({ ok: false, errors: [{ where: "identity", message: String(err) }] }, 502);
         }
-        const prepared = prepareBundle(LANE, body.bundle, hex);
+        const prepared = prepareBundle(laneFor(body.lane ?? DEFAULT_LANE), body.bundle, hex);
         return json({
           ok: prepared.ok,
           errors: prepared.errors,
@@ -155,7 +169,7 @@ export function createApp(options: AppOptions = {}) {
         if (req.method === "GET") return json({ drafts: listDrafts(db) });
 
         if (req.method === "POST") {
-          const body = await readJson<{ id?: string; bundle?: BundleDraft; identity?: string }>(req);
+          const body = await readJson<{ id?: string; lane?: string; bundle?: BundleDraft; identity?: string }>(req);
           if (!body?.bundle) return json({ ok: false, errors: [{ where: "bundle", message: "expected a bundle" }] }, 400);
 
           const identity = await resolveIdentity(body.identity);
@@ -166,13 +180,14 @@ export function createApp(options: AppOptions = {}) {
             return json({ ok: false, errors: [{ where: "identity", message: String(err) }] }, 502);
           }
 
-          const prepared = prepareBundle(LANE, body.bundle, hex);
+          const lane = laneFor(body.lane ?? DEFAULT_LANE);
+          const prepared = prepareBundle(lane, body.bundle, hex);
           if (!prepared.ok) return json({ ok: false, errors: prepared.errors }, 400);
 
           const row = saveDraft(db, {
             id: body.id,
-            lane: LANE.id,
-            conventions: LANE.conventionsVersion,
+            lane: lane.id,
+            conventions: lane.conventionsVersion,
             fields: body.bundle as unknown as Record<string, unknown>,
           });
           return json({
@@ -194,7 +209,7 @@ export function createApp(options: AppOptions = {}) {
         } catch {
           hex = "";
         }
-        const prepared = prepareBundle(LANE, row.fields as unknown as BundleDraft, hex);
+        const prepared = prepareBundle(laneFor(row.lane), row.fields as unknown as BundleDraft, hex);
         return json({
           ok: prepared.ok,
           errors: prepared.errors,
@@ -237,9 +252,10 @@ export function createApp(options: AppOptions = {}) {
           return json({ ok: false, errors: [{ where: "identity", message: String(err) }] }, 502);
         }
 
+        const draftLane = laneFor(row.lane);
         const outcome = await publishBundle(
           {
-            lane: LANE,
+            lane: draftLane,
             bundle: row.fields as unknown as BundleDraft,
             account: identity.account,
             pubkeyHex: hex,
@@ -297,7 +313,7 @@ export function createApp(options: AppOptions = {}) {
   return {
     server,
     db,
-    lane: LANE,
+    lanes,
     close: () => {
       server.stop(true);
       db.close();
