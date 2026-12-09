@@ -474,8 +474,25 @@ export function validateContext(lane: Lane, context: Draft): FieldError[] {
 export const merchListing: Lane = {
   id: "merch-listing",
   title: "Merch listing",
-  conventionsVersion: 1,
-  context: [],
+  conventionsVersion: 2,
+  // Optional: a listing may be about an episode (selling the record you talked about). Blank
+  // is fine — that is a plain shop item.
+  context: [
+    {
+      key: "podcastGuid",
+      label: "Podcast GUID",
+      kind: "uuid",
+      required: false,
+      hint: "only if this item is about the show — attach it to attach the listing",
+    },
+    {
+      key: "itemGuid",
+      label: "Episode GUID",
+      kind: "uuid",
+      required: false,
+      hint: "only if this item is about a specific episode",
+    },
+  ],
   events: [
     {
       id: "listing",
@@ -560,6 +577,64 @@ export const merchListing: Lane = {
           required: false,
           when: "shopstr",
           plain: "listed under shopstr's category so its market finds it",
+        },
+        // Attaching the listing to an episode is optional, and never required by NIP-99 —
+        // it exists so an i-tag indexer can file the item under the episode it belongs to.
+        {
+          tag: "i",
+          template: "podcast:guid:{podcastGuid}",
+          required: true,
+          episode: true,
+          because: "you attached it to the show, so it needs the show's id",
+          plain: "filed under your podcast {podcastGuid}",
+        },
+        {
+          tag: "i",
+          template: "podcast:item:guid:{itemGuid}",
+          required: true,
+          episode: true,
+          because: "you attached it to an episode, so it needs that episode's id",
+          plain: "filed under this episode {itemGuid}",
+        },
+      ],
+    },
+    {
+      id: "announcement",
+      kind: 1,
+      label: "Announcement note",
+      description:
+        "The thing that actually shows up in an episode's comments. Says what it is and links to the listing.",
+      defaultOn: false,
+      order: 20,
+      attachDefault: true,
+      fields: [
+        {
+          key: "body",
+          label: "Note",
+          kind: "longtext",
+          required: true,
+          maxLength: 1000,
+          hint: "e.g. the record from this episode is for sale",
+        },
+      ],
+      reference: { target: "listing", label: "link the note to the listing", defaultOn: true, tag: "a" },
+      tags: [
+        { tag: "t", const: "hotwax", required: false, plain: "tagged hotwax" },
+        {
+          tag: "i",
+          template: "podcast:guid:{podcastGuid}",
+          required: true,
+          episode: true,
+          because: "without it the note is not part of the episode's thread",
+          plain: "attached to your podcast {podcastGuid}",
+        },
+        {
+          tag: "i",
+          template: "podcast:item:guid:{itemGuid}",
+          required: true,
+          episode: true,
+          because: "this is the tag a client matches to the episode",
+          plain: "attached to this episode {itemGuid}",
         },
       ],
     },

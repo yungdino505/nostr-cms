@@ -131,7 +131,12 @@ preview and the publish path are all lane-agnostic, so a third lane is data, not
 
 Merch, deliberately: no `location` yet (owner's call), image required because marketplace cards
 skip listings without one, and the `["t","shopstr"]` hint is a switch rather than something
-baked in. `localbitcoiners.com/market` reads `data-kinds="30402,30403"` on relays we already
+baked in.
+
+A listing can belong to an episode. Attach it and the listing gains the episode `i` tags (so an
+i-tag indexer can file it under the episode); tick the announcement note and you also get a
+kind 1 carrying those `i` tags and the listing's `a` address — that note is what shows up in an
+episode's comments, pointing at the item. A plain shop item has neither. `localbitcoiners.com/market` reads `data-kinds="30402,30403"` on relays we already
 publish to (`nos.lol`, `relay.fountain.fm`, `nostr.mom`), which is how a listing gets found.
 
 ## Relays come from the identity, not from us

@@ -88,3 +88,66 @@ describe("what a marketplace would quietly drop", () => {
     });
   }
 });
+
+describe("a listing that belongs to an episode", () => {
+  const episode = {
+    podcastGuid: "29d75661-fc75-4897-bf1a-1f85008266fb",
+    itemGuid: "6dc7073f-16b3-4341-b10e-c90381413ab1",
+  };
+
+  function attached(overrides = {}): BundleDraft {
+    const base = listing(overrides);
+    return {
+      context: episode,
+      events: {
+        listing: { ...base.events.listing!, attach: true },
+        announcement: {
+          enabled: true,
+          attach: true,
+          reference: true,
+          fields: { body: "The record from this episode is for sale." },
+        },
+      },
+    };
+  }
+
+  test("the listing carries the episode ids when attached", () => {
+    const b = prepareBundle(merchListing, attached(), HEX);
+    expect(b.errors).toEqual([]);
+    const listingEvent = b.events.find((e) => e.id === "listing")!;
+    expect(listingEvent.tags.filter((t) => t[0] === "i").map((t) => t[1])).toEqual([
+      `podcast:guid:${episode.podcastGuid}`,
+      `podcast:item:guid:${episode.itemGuid}`,
+    ]);
+  });
+
+  test("the announcement is what lands in the thread, and it links the listing", () => {
+    const b = prepareBundle(merchListing, attached(), HEX);
+    const announcement = b.events.find((e) => e.id === "announcement")!;
+    expect(announcement.kind).toBe(1);
+    expect(announcement.tags.filter((t) => t[0] === "i").length).toBe(2);
+    expect(announcement.tags.find((t) => t[0] === "a")?.[1]).toBe(`30402:${HEX}:hot-wax-chair`);
+  });
+
+  test("the listing is built before the announcement that links to it", () => {
+    const b = prepareBundle(merchListing, attached(), HEX);
+    expect(b.events.map((e) => e.id)).toEqual(["listing", "announcement"]);
+  });
+
+  test("attaching without the episode ids is refused at the tag layer", () => {
+    const b = prepareBundle(merchListing, attached(), HEX);
+    expect(b.ok).toBe(true);
+
+    const broken = attached();
+    broken.context = { podcastGuid: episode.podcastGuid };
+    const check = prepareBundle(merchListing, broken, HEX);
+    expect(check.ok).toBe(false);
+    expect(check.errors.some((e) => e.where === "i")).toBe(true);
+  });
+
+  test("a plain shop item keeps no episode tags and no announcement", () => {
+    const b = prepareBundle(merchListing, listing(), HEX);
+    expect(b.events.find((e) => e.id === "listing")!.tags.some((t) => t[0] === "i")).toBe(false);
+    expect(b.events.find((e) => e.id === "announcement")!.enabled).toBe(false);
+  });
+});
