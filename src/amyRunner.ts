@@ -78,18 +78,20 @@ function launchPrefix(): { cmd: string[]; jvmFlags: string[] } {
   };
 }
 
+/**
+ * The exact argv for any amy invocation. Exported because a long-running call (pairing) needs
+ * the same launch rules as the short ones, and duplicating them is how they drift.
+ */
+export function buildCommand(argv: string[], globalFlags: string[] = ["--json"]): string[] {
+  const launch = launchPrefix();
+  return [...launch.cmd, ...launch.jvmFlags, ...globalFlags, ...argv];
+}
+
 export async function runAmy(opts: AmyOptions): Promise<AmyResult> {
   const globalFlags = ["--json", ...(opts.flags ?? [])];
   if (opts.account) globalFlags.push("--account", opts.account);
 
-  const launch = launchPrefix();
-  const cmd = [
-    ...launch.cmd,
-    ...launch.jvmFlags,
-    // Global flags come before the verb. This order is not cosmetic.
-    ...globalFlags,
-    ...opts.argv,
-  ];
+  const cmd = buildCommand(opts.argv, globalFlags);
 
   const proc = Bun.spawn({
     cmd,

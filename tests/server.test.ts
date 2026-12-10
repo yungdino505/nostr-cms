@@ -162,3 +162,20 @@ describe("invalid bundles are refused per event", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("pairing endpoint guards", () => {
+  test("an account name that is not a safe folder name is refused without spawning amy", async () => {
+    const res = await fetch(`${base}/api/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ account: "../../etc", seconds: 5 }),
+    });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("bad_account");
+  });
+
+  test("GET /api/pair is idle when nothing is happening", async () => {
+    const state = await (await fetch(`${base}/api/pair`)).json();
+    expect(state.status).toBe("idle");
+  });
+});

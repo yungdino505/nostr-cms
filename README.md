@@ -84,6 +84,17 @@ bun run dev                         # http://127.0.0.1:8787
 No build step, no native modules, no generated code. The only pinned thing is amy 1.22.0
 (`src/amyRunner.ts`), whose JSON contract the app is written against.
 
+## Pairing a signer
+
+The app pairs itself — no CLI. **Pair a signer** in the header starts
+`amy login --nostrconnect` and shows the offer as a QR; scan it in Amber, approve, and amy
+persists a bunker account. The key never reaches this machine.
+
+`POST /api/pair` starts one (one at a time), `GET /api/pair` reports
+`idle | waiting | paired | failed`, `GET /api/pair/qr` returns the offer as SVG, `DELETE`
+cancels. Reloading the page reattaches to a pairing that is still waiting rather than losing
+the QR someone was about to scan.
+
 ## Which amy it uses
 
 Resolution order, and the reason for it:

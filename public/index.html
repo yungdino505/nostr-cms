@@ -91,7 +91,23 @@
         <span class="identity-label">Publishing as</span>
         <div id="identity-options" class="identity-options"></div>
         <span id="identity-note" class="hint"></span>
+        <button type="button" class="ghost" id="pair-btn" style="margin-left:auto">Pair a signer</button>
       </div>
+
+      <aside id="pair-panel" hidden>
+        <div style="display:flex; gap:1.25rem; align-items:flex-start; flex-wrap:wrap">
+          <div id="pair-qr" style="background:#fff; padding:8px; border-radius:4px; line-height:0"></div>
+          <div style="flex:1; min-width:16rem">
+            <strong>Scan this with Amber</strong>
+            <p class="hint" id="pair-status" style="margin:0.4rem 0 0.8rem">starting…</p>
+            <p class="hint" style="margin:0 0 0.8rem">
+              Amber holds the key; this machine only gets a connection that can ask it to sign.
+              It waits a few minutes for you to scan.
+            </p>
+            <button type="button" class="ghost" id="pair-cancel">Cancel</button>
+          </div>
+        </div>
+      </aside>
 
       <form id="form" novalidate>
         <fieldset id="episode-fieldset">
@@ -500,6 +516,71 @@
         }
       });
 
+      let pairTimer = null;
+
+      async function startPairing() {
+        const panel = document.getElementById("pair-panel");
+        const status = document.getElementById("pair-status");
+        const qr = document.getElementById("pair-qr");
+        panel.hidden = false;
+        qr.innerHTML = "";
+        status.textContent = "asking amy for an offer…";
+
+        const res = await fetch("/api/pair", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ account: selectedIdentity?.account ?? "hotwax", name: "Hot Wax CMS" }),
+        });
+        if (!res.ok) {
+          status.textContent = "could not start pairing: " + (await res.text()).slice(0, 120);
+          return;
+        }
+        pollPairing();
+        if (pairTimer) clearInterval(pairTimer);
+        pairTimer = setInterval(pollPairing, 2000);
+      }
+
+      async function pollPairing() {
+        const state = await (await fetch("/api/pair")).json();
+        const status = document.getElementById("pair-status");
+        const qr = document.getElementById("pair-qr");
+
+        if (state.status === "waiting") {
+          status.textContent = state.uri
+            ? "waiting for Amber to answer — scan the code, then approve."
+            : "asking amy for an offer…";
+          if (state.uri && !qr.dataset.shown) {
+            qr.innerHTML = `<img alt="pairing QR" width="240" height="240" src="/api/pair/qr?t=${Date.now()}">`;
+            qr.dataset.shown = "1";
+          }
+          return;
+        }
+
+        if (pairTimer) { clearInterval(pairTimer); pairTimer = null; }
+        if (state.status === "paired") {
+          status.textContent = `paired as ${state.npub ?? "your account"}`;
+          qr.innerHTML = "";
+          await loadIdentities();
+          await loadAbout();
+        } else if (state.status === "failed") {
+          status.textContent = state.error || "pairing failed";
+          qr.innerHTML = "";
+        }
+      }
+
+      async function loadIdentities() {
+        try {
+          const data = await (await fetch("/api/identities")).json();
+          identities = data.identities || [];
+          selectedIdentity = identities.find((i) => i.id === selectedIdentity?.id) ?? identities[0] ?? null;
+          relaysShown = selectedIdentity?.relays || [];
+          renderIdentities();
+          renderActions();
+        } catch {
+          /* the form still saves without a chooser */
+        }
+      }
+
       async function loadAbout() {
         try {
           const h = await (await fetch("/api/health")).json();
@@ -594,20 +675,31 @@
         });
         await loadLane(picker.value);
 
-        try {
-          const data = await (await fetch("/api/identities")).json();
-          identities = data.identities || [];
-          selectedIdentity = identities[0] ?? null;
-          relaysShown = selectedIdentity?.relays || [];
-          renderIdentities();
-        } catch {
-          /* the form still saves without a chooser */
-        }
+        await loadIdentities();
 
         renderActions();
+        document.getElementById("pair-btn").addEventListener("click", startPairing);
+        document.getElementById("pair-cancel").addEventListener("click", async () => {
+          await fetch("/api/pair", { method: "DELETE" });
+          if (pairTimer) { clearInterval(pairTimer); pairTimer = null; }
+          document.getElementById("pair-panel").hidden = true;
+        });
         await loadAbout();
         await loadDrafts();
         await loadPublished();
+
+        // ?pair=1 starts a new pairing; otherwise reopen a live one if there is one, so a
+        // reload doesn't lose the QR someone is about to scan.
+        if (new URLSearchParams(location.search).get("pair") === "1") {
+          void startPairing();
+        } else {
+          const live = await (await fetch("/api/pair")).json();
+          if (live.status === "waiting") {
+            document.getElementById("pair-panel").hidden = false;
+            pairTimer = setInterval(pollPairing, 2000);
+            pollPairing();
+          }
+        }
 
         // ?draft=<id> opens a saved bundle, including its previews.
         const requested = new URLSearchParams(location.search).get("draft");

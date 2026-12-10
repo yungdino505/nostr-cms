@@ -26,6 +26,7 @@ import { publishBundle } from "./publish";
 import type { Runner } from "./publish";
 import { fetchFeed, type Feed } from "./feed";
 import { databasePath, dataDir, resolveAmy } from "./paths";
+import { cancelPairing, pairingQr, pairingState, startPairing } from "./pairing";
 import { AMY_VERSION } from "./amyRunner";
 import {
   deleteDraft,
@@ -86,6 +87,34 @@ export function createApp(options: AppOptions = {}) {
 
       if (req.method === "GET" && path === "/theme.css") {
         return new Response(themeCss, { headers: { "content-type": "text/css; charset=utf-8" } });
+      }
+
+      if (path === "/api/pair") {
+        if (req.method === "GET") return json(pairingState());
+
+        if (req.method === "POST") {
+          const body = (await readJson<{ account?: string; name?: string; seconds?: number }>(req)) ?? {};
+          const account = body.account ?? config.account;
+          if (!/^[a-zA-Z0-9_-]{1,64}$/.test(account)) {
+            return json({ error: "bad_account", detail: "account names are letters, digits, - and _" }, 400);
+          }
+          const state = startPairing(
+            { account, name: body.name ?? "Hot Wax CMS", seconds: body.seconds ?? 300 },
+            options.runner,
+          );
+          return json(state, 202);
+        }
+
+        if (req.method === "DELETE") {
+          cancelPairing();
+          return json({ status: "idle" });
+        }
+      }
+
+      if (req.method === "GET" && path === "/api/pair/qr") {
+        const svg = await pairingQr();
+        if (!svg) return json({ error: "no_offer" }, 404);
+        return new Response(svg, { headers: { "content-type": "image/svg+xml; charset=utf-8" } });
       }
 
       if (req.method === "GET" && path === "/api/health") {
