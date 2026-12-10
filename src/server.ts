@@ -169,7 +169,7 @@ export function createApp(options: AppOptions = {}) {
           if (!/^[a-zA-Z0-9_-]{1,64}$/.test(account)) {
             return json({ error: "bad_account", detail: "account names are letters, digits, - and _" }, 400);
           }
-          const state = startPairing(
+          const state = await startPairing(
             {
               account,
               name: body.name ?? "Hot Wax CMS",

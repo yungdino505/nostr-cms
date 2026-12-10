@@ -48,22 +48,41 @@ export interface StartOptions {
   kinds?: number[];
 }
 
-export function startPairing(opts: StartOptions, runner = runAmy): PairState {
+/**
+ * amy refuses `login` when the account already exists ("use a fresh --data-dir or delete it
+ * first"), which is what a half-finished earlier attempt leaves behind. Pick a name that is
+ * actually free instead of failing at the last moment.
+ */
+async function pickFreeAccount(desired: string, runner = runAmy): Promise<string> {
+  try {
+    const res = await runner({ argv: ["status"] });
+    const accounts = (res.json as { accounts?: Array<{ name: string }> } | null)?.accounts ?? [];
+    const taken = new Set(accounts.map((a) => a.name));
+    if (!taken.has(desired)) return desired;
+    for (let i = 2; i < 50; i++) if (!taken.has(`${desired}-${i}`)) return `${desired}-${i}`;
+  } catch {
+    /* if status cannot be read, try the name as given */
+  }
+  return desired;
+}
+
+export async function startPairing(opts: StartOptions, runner = runAmy): Promise<PairState> {
   cancelPairing();
 
   const seconds = opts.seconds ?? 300;
+  const account = await pickFreeAccount(opts.account, runner);
   const state: PairState = {
     status: "waiting",
-    account: opts.account,
+    account: account,
     startedAt: Date.now(),
     expiresAt: Date.now() + seconds * 1000,
   };
 
   // Same launch rules as every other amy call: resolved binary, UTF-8 streams.
-  const proc = launchLogin(opts, seconds);
+  const proc = launchLogin({ ...opts, account }, seconds);
   running = { proc, state };
 
-  void pump(proc, state, opts.account);
+  void pump(proc, state, account);
   return state;
 }
 
@@ -108,7 +127,15 @@ async function pump(proc: ReturnType<typeof Bun.spawn>, state: PairState, accoun
 
   if (state.uri === undefined && code !== 0) {
     state.status = "failed";
-    state.error = "amy did not produce a pairing offer";
+    // Never swallow what amy said: the usual causes are an existing account, an amy too old
+    // for this command, or a relay it cannot reach, and each has its own line of text.
+    const said = buffer
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("WARNING:") && !l.startsWith("[nostrconnect]"))
+      .slice(-3)
+      .join(" · ");
+    state.error = said ? `amy exited ${code}: ${said}` : `amy exited ${code} without a pairing offer`;
     return;
   }
 
