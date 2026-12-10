@@ -1,6 +1,10 @@
 nostr-cms — Linux x64
 =====================
 
+0. Your CPU needs AVX2 - amy's crypto library is built for it. Check with:
+
+     grep -c avx2 /proc/cpuinfo     # 0 means amy will abort with SIGILL on this machine
+
 1. You need amy (the Amethyst CLI). This build does NOT bundle it, on purpose: use the copy
    from Vitor's own release so you never have to trust ours.
 

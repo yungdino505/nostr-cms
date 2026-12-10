@@ -27,6 +27,20 @@ browser (plain HTML, no build step)
 - **A signer, not a key** — pairing is a QR scan into any NIP-46 signer (Amber, Clave, nsec.app). Nothing signs unless you
   approve it, and the key never touches this machine.
 
+## Requirements
+
+Linux x64 or Windows x64, and **a CPU with AVX2** — amy's bundled secp256k1 library is built for
+it. On older x86 chips (Pentium/Celeron-branded Kaby Lake and earlier, pre-Haswell Core) it
+traps with `SIGILL` in `secp256k1_selftest_sha256` before signing anything:
+
+```sh
+grep -c avx2 /proc/cpuinfo      # 0 means amy will abort on this machine
+```
+
+If it says 0: try an older amy (`AMY_ROOT=<path to an amy checkout or unpacked release>`), or run
+the app on a machine that has it. This is amy's limitation, not the app's — and it's the strongest
+argument for the in-process JS signer parked in `docs/DESIGN.md`, which needs no native code.
+
 ## Install
 
 Grab a binary from the [latest release](https://github.com/yungdino505/nostr-cms/releases/latest).
