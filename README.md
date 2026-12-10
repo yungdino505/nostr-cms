@@ -61,6 +61,24 @@ Two layers now:
 - `amy encode nevent …` returns `{"nevent":"nevent1…"}`, not a bare string.
 - Worth reporting upstream once we have a second data point on a later version.
 
+## Licence and building from source
+
+MIT — see `LICENSE`; `THIRD-PARTY.md` covers amy, Bun and the (zero) fonts. Nothing here is
+vendored except optionally amy, and an unmodified copy of it must keep Amethyst's MIT notice.
+
+From a clean checkout:
+
+```powershell
+winget install Oven-sh.Bun          # or the macOS/Linux equivalent
+git clone <repo> && cd nostr-cms
+bun install
+bun test                            # 57 tests, no network beyond amy's own lookups
+bun run dev                         # http://127.0.0.1:8787
+```
+
+No build step, no native modules, no generated code. The only pinned thing is amy 1.22.0
+(`src/amyRunner.ts`), whose JSON contract the app is written against.
+
 ## Which amy it uses
 
 Resolution order, and the reason for it:
