@@ -19,7 +19,10 @@ printf '#!/bin/sh\ncd "$(dirname "$0")" || exit 1\nexec ./nostr-cms "$@"\n' > "$
 chmod +x "$OUT/linux/start.sh" 2>/dev/null || true
 
 echo "==> archives"
-tar -czf "$OUT/nostr-cms-linux-x64.tar.gz" -C "$OUT/linux" .
+# Windows cannot store unix permission bits, so set them in the archive: without this the
+# extracted binary is 0644 and Linux answers "Permission denied".
+tar -czf "$OUT/nostr-cms-linux-x64.tar.gz" --mode='a+x' -C "$OUT/linux" .
+chmod +x "$OUT/linux/nostr-cms" 2>/dev/null || true
 tar -czf "$OUT/nostr-cms-windows-x64.tar.gz" -C "$OUT/win" .
 ls -la "$OUT"/*.tar.gz | awk '{printf "%s %.1f MB\n", $9, $5/1048576}'
 sha256sum "$OUT"/*.tar.gz

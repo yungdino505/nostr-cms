@@ -13,8 +13,8 @@ nostr-cms — Linux x64
 
 2. Run it:
 
-     chmod +x nostr-cms
      ./nostr-cms
+     # if that says "Permission denied": chmod +x nostr-cms
 
    It opens http://127.0.0.1:8787 in your browser (set NOSTR_CMS_NO_BROWSER=1 to stop that).
 

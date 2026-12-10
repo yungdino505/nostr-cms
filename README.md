@@ -48,7 +48,7 @@ sudo dpkg -i amy-1.22.0-linux-x64.deb
 Then:
 
 ```sh
-tar xzf nostr-cms-linux-x64.tar.gz -C nostr-cms && cd nostr-cms && ./nostr-cms
+tar xzf nostr-cms-linux-x64.tar.gz -C nostr-cms && cd nostr-cms && chmod +x nostr-cms && ./nostr-cms
 ```
 
 It opens `http://127.0.0.1:8787` itself. Set `NOSTR_CMS_NO_BROWSER=1` to stop that, and
