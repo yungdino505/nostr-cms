@@ -104,6 +104,10 @@
               Amber holds the key; this machine only gets a connection that can ask it to sign.
               It waits a few minutes for you to scan.
             </p>
+            <label class="switch" style="margin:0 0 0.9rem">
+              <input type="checkbox" id="pair-trust">
+              <span>let Amber stop asking for each publish (pre-approve kinds 1, 30023, 30402)</span>
+            </label>
             <button type="button" class="ghost" id="pair-cancel">Cancel</button>
           </div>
         </div>
@@ -149,6 +153,16 @@
     <script>
       // Plain JS. No build step, no framework, and no validation logic: the server decides
       // what is valid, this only renders what it says (AGENTS.md rule 3).
+      const SESSION_TOKEN = "__SESSION_TOKEN__";
+
+      /** Every mutating call goes through here so the token is never forgotten. */
+      function writeFetch(url, init = {}) {
+        return fetch(url, {
+          ...init,
+          headers: { ...(init.headers || {}), "x-nostr-cms-token": SESSION_TOKEN },
+        });
+      }
+
       const el = (tag, props = {}, text) => {
         const node = document.createElement(tag);
         Object.assign(node, props);
@@ -356,7 +370,7 @@
 
       async function fetchPreview() {
         try {
-          const res = await fetch("/api/preview", {
+          const res = await writeFetch("/api/preview", {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ lane: laneId, bundle, identity: selectedIdentity?.id }),
@@ -442,7 +456,7 @@
       }
 
       async function save() {
-        const res = await fetch("/api/drafts", {
+        const res = await writeFetch("/api/drafts", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ id: currentId ?? undefined, lane: laneId, bundle: valuesToBundle(), identity: selectedIdentity?.id }),
@@ -484,7 +498,7 @@
         button.disabled = true;
         button.textContent = "Publishing…";
         try {
-          const res = await fetch(`/api/drafts/${currentId}/publish`, {
+          const res = await writeFetch(`/api/drafts/${currentId}/publish`, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ confirm: true, identity: selectedIdentity?.id }),
@@ -526,10 +540,14 @@
         qr.innerHTML = "";
         status.textContent = "asking amy for an offer…";
 
-        const res = await fetch("/api/pair", {
+        const res = await writeFetch("/api/pair", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ account: selectedIdentity?.account ?? "hotwax", name: "Hot Wax CMS" }),
+          body: JSON.stringify({
+            account: selectedIdentity?.account ?? "hotwax",
+            name: "Hot Wax CMS",
+            trusted: document.getElementById("pair-trust").checked,
+          }),
         });
         if (!res.ok) {
           status.textContent = "could not start pairing: " + (await res.text()).slice(0, 120);
@@ -680,7 +698,7 @@
         renderActions();
         document.getElementById("pair-btn").addEventListener("click", startPairing);
         document.getElementById("pair-cancel").addEventListener("click", async () => {
-          await fetch("/api/pair", { method: "DELETE" });
+          await writeFetch("/api/pair", { method: "DELETE" });
           if (pairTimer) { clearInterval(pairTimer); pairTimer = null; }
           document.getElementById("pair-panel").hidden = true;
         });

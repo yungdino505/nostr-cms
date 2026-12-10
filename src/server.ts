@@ -56,6 +56,30 @@ export interface AppOptions {
   identities?: Identity[];
 }
 
+/**
+ * A token minted per process and embedded in the page. Mutating routes require it, which is
+ * what stops a web page the owner happens to have open from driving this server: it can send a
+ * request to 127.0.0.1, but it cannot read this token.
+ */
+const SESSION_TOKEN = crypto.randomUUID();
+
+/** Requests must be addressed to us by name, so DNS rebinding cannot reach the server. */
+function hostAllowed(host: string | null): boolean {
+  if (!host) return false;
+  const bare = host.toLowerCase().split(":")[0];
+  return bare === "127.0.0.1" || bare === "localhost" || bare === "[::1]";
+}
+
+function originAllowed(origin: string | null, host: string | null): boolean {
+  if (!origin) return true; // curl and the app's own fetches send none in some cases
+  try {
+    const url = new URL(origin);
+    return hostAllowed(url.host) && (!host || url.host === host);
+  } catch {
+    return false;
+  }
+}
+
 export function createApp(options: AppOptions = {}) {
   const db: Db = openDb(options.dbPath ?? databasePath());
   const identityList = options.identities ?? identities;
@@ -81,8 +105,21 @@ export function createApp(options: AppOptions = {}) {
       const url = new URL(req.url);
       const path = url.pathname;
 
+      if (!hostAllowed(req.headers.get("host"))) {
+        return json({ error: "bad_host" }, 421);
+      }
+      if (!originAllowed(req.headers.get("origin"), req.headers.get("host"))) {
+        return json({ error: "bad_origin" }, 403);
+      }
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        const token = req.headers.get("x-nostr-cms-token");
+        if (token !== SESSION_TOKEN) return json({ error: "missing_token" }, 403);
+      }
+
       if (req.method === "GET" && (path === "/" || path === "/index.html")) {
-        return new Response(indexHtml, { headers: { "content-type": "text/html; charset=utf-8" } });
+        return new Response(indexHtml.replace("__SESSION_TOKEN__", SESSION_TOKEN), {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
       }
 
       if (req.method === "GET" && path === "/theme.css") {
@@ -93,13 +130,20 @@ export function createApp(options: AppOptions = {}) {
         if (req.method === "GET") return json(pairingState());
 
         if (req.method === "POST") {
-          const body = (await readJson<{ account?: string; name?: string; seconds?: number }>(req)) ?? {};
+          const body =
+            (await readJson<{ account?: string; name?: string; seconds?: number; trusted?: boolean }>(req)) ?? {};
           const account = body.account ?? config.account;
           if (!/^[a-zA-Z0-9_-]{1,64}$/.test(account)) {
             return json({ error: "bad_account", detail: "account names are letters, digits, - and _" }, 400);
           }
           const state = startPairing(
-            { account, name: body.name ?? "Hot Wax CMS", seconds: body.seconds ?? 300 },
+            {
+              account,
+              name: body.name ?? "Hot Wax CMS",
+              seconds: body.seconds ?? 300,
+              trusted: body.trusted === true,
+              kinds: [...new Set((options.lanes ?? lanes).flatMap((l) => l.events.map((e) => e.kind)))],
+            },
             options.runner,
           );
           return json(state, 202);
@@ -357,6 +401,8 @@ export function createApp(options: AppOptions = {}) {
     server,
     db,
     lanes,
+    /** For tests and for anything in-process that needs to call the API. */
+    sessionToken: SESSION_TOKEN,
     close: () => {
       server.stop(true);
       db.close();

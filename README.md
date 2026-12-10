@@ -209,6 +209,24 @@ Identities live in `src/config.ts`: a name, an npub, and the amy account that si
 shows a switch when there is more than one. Adding a person or a second show is one object plus
 an account — nothing in the server or page assumes a single publisher.
 
+## It cannot be driven by another page
+
+A local web app that can ask a signer for signatures is worth more to an attacker than the
+posts it writes, so three things gate every mutating call:
+
+1. **Session token** — minted per process, embedded in the page, required in
+   `x-nostr-cms-token`. Another page can send a request to 127.0.0.1 but cannot read the token.
+2. **Origin check** — a request carrying someone else's `Origin` is refused.
+3. **Host check** — `Host` must be `127.0.0.1`/`localhost`, so DNS rebinding cannot reach us
+   by name.
+
+On top of that, publishing needs `{"confirm": true}` and a draft that passes validation.
+
+Pairing also asks whether Amber should **stop asking** for each publish (it passes
+`--perms sign_event:1,30023,30402`). Left unticked, Amber prompts per signature, which for a
+two-event bundle means two approvals. Ticked, those kinds sign silently — deletions and
+anything else still prompt.
+
 ## Publishing is hard to do by accident
 
 Three things stop a stray request from putting an event on a relay: the route requires

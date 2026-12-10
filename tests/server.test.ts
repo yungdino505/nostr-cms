@@ -60,10 +60,14 @@ afterAll(() => {
   }
 });
 
+function token(): string {
+  return app.sessionToken;
+}
+
 async function post(body: unknown) {
   return fetch(`${base}/api/drafts`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "x-nostr-cms-token": token() },
     body: JSON.stringify(body),
   });
 }
@@ -118,7 +122,7 @@ describe("bundles persist", () => {
   test("preview renders each event in English", async () => {
     const res = await fetch(`${base}/api/preview`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-nostr-cms-token": app.sessionToken },
       body: JSON.stringify({ bundle }),
     });
     const body = await res.json();
@@ -128,7 +132,11 @@ describe("bundles persist", () => {
 
   test("DELETE removes it", async () => {
     const { draft } = await (await post({ bundle })).json();
-    expect((await fetch(`${base}/api/drafts/${draft.id}`, { method: "DELETE" })).status).toBe(200);
+    const del = await fetch(`${base}/api/drafts/${draft.id}`, {
+      method: "DELETE",
+      headers: { "x-nostr-cms-token": app.sessionToken },
+    });
+    expect(del.status).toBe(200);
     expect((await fetch(`${base}/api/drafts/${draft.id}`)).status).toBe(404);
   });
 });
@@ -158,8 +166,44 @@ describe("invalid bundles are refused per event", () => {
   });
 
   test("garbage is a 400, not a crash", async () => {
-    const res = await fetch(`${base}/api/drafts`, { method: "POST", body: "not json" });
+    const res = await fetch(`${base}/api/drafts`, {
+      method: "POST",
+      headers: { "x-nostr-cms-token": app.sessionToken },
+      body: "not json",
+    });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("it cannot be driven by another page", () => {
+  test("a mutating request without the session token is refused", async () => {
+    const res = await fetch(`${base}/api/drafts`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ bundle }),
+    });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("missing_token");
+  });
+
+  test("a request carrying someone else's Origin is refused", async () => {
+    const res = await fetch(`${base}/api/drafts`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-nostr-cms-token": app.sessionToken,
+        origin: "https://evil.example",
+      },
+      body: JSON.stringify({ bundle }),
+    });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("bad_origin");
+  });
+
+  test("the page carries a token that is not in the HTML of any other origin", async () => {
+    const html = await (await fetch(base + "/")).text();
+    expect(html).not.toContain("__SESSION_TOKEN__");
+    expect(html).toContain(app.sessionToken);
   });
 });
 
@@ -167,7 +211,7 @@ describe("pairing endpoint guards", () => {
   test("an account name that is not a safe folder name is refused without spawning amy", async () => {
     const res = await fetch(`${base}/api/pair`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-nostr-cms-token": app.sessionToken },
       body: JSON.stringify({ account: "../../etc", seconds: 5 }),
     });
     expect(res.status).toBe(400);

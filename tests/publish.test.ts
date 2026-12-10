@@ -39,7 +39,7 @@ const bundle = {
 function postConfirm(): RequestInit {
   return {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "x-nostr-cms-token": app.sessionToken },
     body: JSON.stringify({ confirm: true }),
   };
 }
@@ -78,7 +78,7 @@ function runner(publishResult: unknown, publishCode = 0): Runner {
 async function saveDraft(bundleBody: unknown): Promise<string> {
   const res = await fetch(`${base}/api/drafts`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "x-nostr-cms-token": app.sessionToken },
     body: JSON.stringify({ bundle: bundleBody }),
   });
   const body = await res.json();
@@ -172,7 +172,11 @@ describe("publishing a bundle", () => {
 
   test("an unconfirmed publish is refused and nothing is signed", async () => {
     const id = await saveDraft(bundle);
-    const res = await fetch(`${base}/api/drafts/${id}/publish`, { method: "POST" });
+    // Token present, confirmation absent: the 400 is about confirmation, not the token.
+    const res = await fetch(`${base}/api/drafts/${id}/publish`, {
+      method: "POST",
+      headers: { "x-nostr-cms-token": app.sessionToken },
+    });
     expect(res.status).toBe(400);
     expect(calls).toEqual([]);
   });
@@ -205,12 +209,16 @@ describe("when every relay refuses", () => {
       const failingBase = failing.server.url.origin;
       const saved = await fetch(`${failingBase}/api/drafts`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "x-nostr-cms-token": app.sessionToken },
         body: JSON.stringify({ bundle }),
       });
       const draftId = (await saved.json()).draft.id;
 
-      const res = await fetch(`${failingBase}/api/drafts/${draftId}/publish`, postConfirm());
+      const res = await fetch(`${failingBase}/api/drafts/${draftId}/publish`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-nostr-cms-token": failing.sessionToken },
+        body: JSON.stringify({ confirm: true }),
+      });
       expect(res.status).toBe(502);
       const body = await res.json();
       expect(body.ok).toBe(false);

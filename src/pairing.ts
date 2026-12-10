@@ -39,6 +39,13 @@ export interface StartOptions {
   name: string;
   /** How long to wait for a signer before giving up. */
   seconds?: number;
+  /**
+   * Ask the signer to pre-approve our event kinds. Off by default, because a prompt per
+   * publish is the cheapest oversight there is; on means "stop asking me about these kinds".
+   */
+  trusted?: boolean;
+  /** Kinds this app publishes, used for the --perms request. */
+  kinds?: number[];
 }
 
 export function startPairing(opts: StartOptions, runner = runAmy): PairState {
@@ -53,25 +60,21 @@ export function startPairing(opts: StartOptions, runner = runAmy): PairState {
   };
 
   // Same launch rules as every other amy call: resolved binary, UTF-8 streams.
-  const proc = launchLogin(opts.account, opts.name, seconds);
+  const proc = launchLogin(opts, seconds);
   running = { proc, state };
 
   void pump(proc, state, opts.account);
   return state;
 }
 
-function launchLogin(account: string, name: string, seconds: number) {
-  const argv = [
-    "--json",
-    "--account",
-    account,
-    "login",
-    "--nostrconnect",
-    "--name",
-    name,
-    "--timeout",
-    String(seconds),
-  ];
+function launchLogin(opts: StartOptions, seconds: number) {
+  const argv = ["--json", "--account", opts.account, "login", "--nostrconnect", "--name", opts.name, "--timeout", String(seconds)];
+
+  if (opts.trusted) {
+    const kinds = opts.kinds?.length ? opts.kinds : [1, 30023, 30402];
+    argv.push("--perms", kinds.map((k) => `sign_event:${k}`).join(","));
+  }
+
   return spawnAmy(argv);
 }
 
