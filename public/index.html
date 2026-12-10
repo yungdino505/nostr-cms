@@ -81,6 +81,28 @@
       <h1 id="lane-title">Compose</h1>
       <p class="meta" id="lane-meta"></p>
 
+      <aside id="setup" hidden>
+        <strong>Two questions before you start</strong>
+        <p class="hint" style="margin:0.35rem 0 0.9rem">
+          This app has no show baked in. Tell it which feed to read and which signer to publish with.
+        </p>
+
+        <div id="setup-feed-step">
+          <label for="setup-feed">Your podcast RSS feed</label>
+          <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap">
+            <input id="setup-feed" type="text" placeholder="https://…/rss/…" style="flex:1; min-width:18rem" />
+            <button type="button" class="ghost" id="setup-feed-check">Check it</button>
+          </div>
+          <p class="hint" id="setup-feed-result" style="margin:0.4rem 0 0"></p>
+        </div>
+
+        <div id="setup-identity-step" style="margin-top:1rem">
+          <p class="hint" id="setup-identity-result" style="margin:0">
+            Then pair a signer: <button type="button" class="ghost" id="setup-pair">Pair a signer</button>
+          </p>
+        </div>
+      </aside>
+
       <div class="lane-bar">
         <label for="lane-picker" class="identity-label">Composing</label>
         <select id="lane-picker" class="lane-select"></select>
@@ -213,7 +235,10 @@
         const bar = document.getElementById("identity-bar");
         const options = document.getElementById("identity-options");
         const note = document.getElementById("identity-note");
-        if (!identities.length) return;
+        if (!identities.length) {
+          bar.hidden = true;
+          return;
+        }
         bar.hidden = false;
         options.innerHTML = "";
         for (const identity of identities) {
@@ -589,11 +614,32 @@
           status.textContent = `paired as ${state.npub ?? "your account"}`;
           qr.innerHTML = "";
           await loadIdentities();
-          await loadAbout();
+          await loadSetup();
+        await loadAbout();
         } else if (state.status === "failed") {
           status.textContent = state.error || "pairing failed";
           qr.innerHTML = "";
         }
+      }
+
+      async function loadSetup() {
+        const setup = await (await fetch("/api/setup")).json();
+        const panel = document.getElementById("setup");
+        panel.hidden = !setup.needsSetup;
+
+        const feedResult = document.getElementById("setup-feed-result");
+        const identityResult = document.getElementById("setup-identity-result");
+
+        if (setup.hasFeed) {
+          document.getElementById("setup-feed-step").innerHTML =
+            `<p class="hint" style="margin:0">Feed: <strong>${setup.show?.title ?? setup.feedUrl}</strong>` +
+            (setup.show ? ` — ${setup.show.episodes} episodes` : "") + `</p>`;
+        }
+
+        if (setup.hasIdentity) {
+          identityResult.textContent = `Publishing as ${setup.identities[0].name} (${setup.identities[0].npub.slice(0, 12)}…)`;
+        }
+        return setup;
       }
 
       async function loadIdentities() {
@@ -714,11 +760,32 @@
 
         renderActions();
         document.getElementById("pair-btn").addEventListener("click", startPairing);
+
+        document.getElementById("setup-feed-check")?.addEventListener("click", async () => {
+          const url = document.getElementById("setup-feed").value.trim();
+          const out = document.getElementById("setup-feed-result");
+          out.textContent = "checking…";
+          const res = await writeFetch("/api/setup/feed", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ url }),
+          });
+          const payload = await res.json();
+          if (!res.ok) {
+            out.textContent = payload.errors?.[0]?.message ?? "could not read that feed";
+            return;
+          }
+          out.textContent = `✓ ${payload.show.title} — ${payload.show.episodes} episodes`;
+          await loadLane(laneId, { skipPreview: true });
+        });
+
+        document.getElementById("setup-pair")?.addEventListener("click", startPairing);
         document.getElementById("pair-cancel").addEventListener("click", async () => {
           await writeFetch("/api/pair", { method: "DELETE" });
           if (pairTimer) { clearInterval(pairTimer); pairTimer = null; }
           document.getElementById("pair-panel").hidden = true;
         });
+        await loadSetup();
         await loadAbout();
         await loadDrafts();
         await loadPublished();

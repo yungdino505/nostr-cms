@@ -42,6 +42,7 @@ beforeAll(() => {
     dbPath: join(dir, "test.db"),
     port: 0,
     runner: decoder,
+    identities: [{ id: "test", name: "Test key", npub: "npub1test", account: "fixture-test" }],
     feed: {
       title: "Hot Wax Club",
       podcastGuid: context.podcastGuid,

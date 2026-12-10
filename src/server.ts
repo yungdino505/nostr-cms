@@ -19,7 +19,15 @@
 import indexHtml from "../public/index.html" with { type: "text" };
 import themeCss from "../public/theme.css" with { type: "text" };
 import { prepareBundle, type BundleDraft } from "./lane";
-import { config, identities, laneFor, lanes, type Identity } from "./config";
+import { laneFor, lanes } from "./config";
+import {
+  accountName,
+  loadSettings,
+  saveSettings,
+  setupState,
+  upsertIdentity,
+  type Identity,
+} from "./settings";
 import { relaysFor, resolveRelays } from "./relays";
 import { pubkeyHexFor } from "./identity";
 import { publishBundle } from "./publish";
@@ -82,20 +90,28 @@ function originAllowed(origin: string | null, host: string | null): boolean {
 
 export function createApp(options: AppOptions = {}) {
   const db: Db = openDb(options.dbPath ?? databasePath());
-  const identityList = options.identities ?? identities;
 
-  async function resolveIdentity(id?: string): Promise<Identity> {
+  async function resolveIdentity(id?: string): Promise<Identity | undefined> {
+    if (identityList().length === 0) return undefined;
     return (
-      identityList.find((i) => i.id === id) ??
-      identityList.find((i) => i.account === (options.account ?? config.fixtureAccount)) ??
-      identityList[0]!
+      identityList().find((i) => i.id === id) ??
+      identityList().find((i) => i.account === (options.account ?? loadSettings().identities[0]?.account)) ??
+      identityList()[0]!
     );
+  }
+
+  function identityList(): Identity[] {
+    return options.identities ?? loadSettings().identities;
+  }
+
+  function fallbackRelays(): string[] {
+    return options.relays ?? loadSettings().relays;
   }
 
   async function relaySetFor(identity: Identity): Promise<{ relays: string[]; fromPubkey: boolean }> {
     if (options.relays) return { relays: [...options.relays], fromPubkey: false };
     const list = await relaysFor(identity.npub, options.runner);
-    return { relays: resolveRelays(list, config.relays), fromPubkey: !list.unknown };
+    return { relays: resolveRelays(list, fallbackRelays()), fromPubkey: !list.unknown };
   }
 
   const server = Bun.serve({
@@ -127,12 +143,25 @@ export function createApp(options: AppOptions = {}) {
       }
 
       if (path === "/api/pair") {
-        if (req.method === "GET") return json(pairingState());
+        if (req.method === "GET") {
+          const state = pairingState();
+          // A completed pairing is an identity: write it down once, when it lands.
+          if (state.status === "paired" && state.npub && !loadSettings().identities.some((i) => i.npub === state.npub)) {
+            const name = loadSettings().identities.length === 0 ? "My account" : `Account ${loadSettings().identities.length + 1}`;
+            upsertIdentity({
+              id: accountName(name, state.npub),
+              name,
+              npub: state.npub,
+              account: state.account,
+            });
+          }
+          return json(state);
+        }
 
         if (req.method === "POST") {
           const body =
             (await readJson<{ account?: string; name?: string; seconds?: number; trusted?: boolean }>(req)) ?? {};
-          const account = body.account ?? config.account;
+          const account = body.account ?? loadSettings().identities[0]?.account ?? "default";
           if (!/^[a-zA-Z0-9_-]{1,64}$/.test(account)) {
             return json({ error: "bad_account", detail: "account names are letters, digits, - and _" }, 400);
           }
@@ -178,10 +207,50 @@ export function createApp(options: AppOptions = {}) {
         });
       }
 
+      if (req.method === "GET" && path === "/api/setup") {
+        const settings = loadSettings();
+        const state = setupState(settings);
+        let show: { title: string; episodes: number; podcastGuid: string } | null = null;
+        if (settings.feedUrl) {
+          const feed = options.feed !== undefined ? options.feed : await loadFeed(settings.feedUrl);
+          if (feed) show = { title: feed.title, episodes: feed.episodes.length, podcastGuid: feed.podcastGuid };
+        }
+        return json({
+          ...state,
+          feedUrl: settings.feedUrl,
+          show,
+          identities: settings.identities.map((i) => ({ id: i.id, name: i.name, npub: i.npub })),
+        });
+      }
+
+      if (path === "/api/setup/feed" && req.method === "POST") {
+        const body = (await readJson<{ url?: string }>(req)) ?? {};
+        const url = body.url?.trim();
+        if (!url || !/^https?:\/\//i.test(url)) {
+          return json({ ok: false, error: "bad_url", errors: [{ where: "feed", message: "That needs to be an http(s) RSS URL" }] }, 400);
+        }
+        // Prove it before saving: a feed that does not parse is worse than no feed.
+        let feed;
+        try {
+          feed = await (options.feed !== undefined ? Promise.resolve(options.feed) : fetchFeed(url));
+        } catch (err) {
+          feed = null;
+        }
+        if (!feed || !feed.podcastGuid) {
+          return json(
+            { ok: false, error: "feed_unreadable", errors: [{ where: "feed", message: "Could not read that feed, or it has no podcast:guid tag" }] },
+            400,
+          );
+        }
+        saveSettings({ feedUrl: url });
+        feedCache = { at: Date.now(), feed };
+        return json({ ok: true, show: { title: feed.title, episodes: feed.episodes.length, podcastGuid: feed.podcastGuid } });
+      }
+
       if (req.method === "GET" && path === "/api/identities") {
         const out = [];
-        for (const identity of identityList) {
-          let relays: string[] = [...config.relays];
+        for (const identity of identityList()) {
+          let relays: string[] = fallbackRelays();
           let fromPubkey = false;
           let unavailable: string | undefined;
           try {
@@ -243,8 +312,8 @@ export function createApp(options: AppOptions = {}) {
           conventionsVersion: lane.conventionsVersion,
           context: lane.context,
           events: lane.events,
-          feedUrl: config.feedUrl,
-          relays: config.relays,
+          feedUrl: loadSettings().feedUrl,
+          relays: fallbackRelays(),
         });
       }
 
@@ -252,6 +321,7 @@ export function createApp(options: AppOptions = {}) {
         const body = await readJson<{ bundle?: BundleDraft; identity?: string }>(req);
         if (!body?.bundle) return json({ ok: false, errors: [{ where: "bundle", message: "expected a bundle" }] }, 400);
         const identity = await resolveIdentity(body.identity);
+        if (!identity) return json(noIdentity(), 409);
         let hex = "";
         try {
           hex = await pubkeyHexFor(identity.npub, options.runner);
@@ -274,6 +344,7 @@ export function createApp(options: AppOptions = {}) {
           if (!body?.bundle) return json({ ok: false, errors: [{ where: "bundle", message: "expected a bundle" }] }, 400);
 
           const identity = await resolveIdentity(body.identity);
+          if (!identity) return json(noIdentity(), 409);
           let hex = "";
           try {
             hex = await pubkeyHexFor(identity.npub, options.runner);
@@ -306,7 +377,7 @@ export function createApp(options: AppOptions = {}) {
         const identity = await resolveIdentity();
         let hex = "";
         try {
-          hex = await pubkeyHexFor(identity.npub, options.runner);
+          hex = identity ? await pubkeyHexFor(identity.npub, options.runner) : "";
         } catch {
           hex = "";
         }
@@ -344,6 +415,7 @@ export function createApp(options: AppOptions = {}) {
         }
 
         const identity = await resolveIdentity(body.identity);
+        if (!identity) return json(noIdentity(), 409);
         const { relays } = await relaySetFor(identity);
 
         let hex = "";
@@ -361,7 +433,7 @@ export function createApp(options: AppOptions = {}) {
             account: identity.account,
             pubkeyHex: hex,
             relays,
-            flags: identity.account === config.fixtureAccount ? ["--secret-backend", "plaintext"] : undefined,
+            flags: identity.account === "fixture-test" ? ["--secret-backend", "plaintext"] : undefined,
           },
           options.runner,
         );
@@ -424,6 +496,20 @@ export function createApp(options: AppOptions = {}) {
   };
 }
 
+/** A draft cannot be saved until setup has produced an identity. */
+function noIdentity() {
+  return {
+    ok: false,
+    error: "no_identity",
+    errors: [
+      {
+        where: "identity",
+        message: "No identity yet — pair a signer first (or paste your npub in setup).",
+      },
+    ],
+  };
+}
+
 async function readJson<T>(req: Request): Promise<T | null> {
   try {
     return (await req.json()) as T;
@@ -435,10 +521,11 @@ async function readJson<T>(req: Request): Promise<T | null> {
 /** Cached: the feed changes when an episode drops, not per keystroke. */
 let feedCache: { at: number; feed: Feed | null } | null = null;
 
-async function loadFeed(): Promise<Feed | null> {
+async function loadFeed(url = loadSettings().feedUrl): Promise<Feed | null> {
+  if (!url) return null;
   if (feedCache && Date.now() - feedCache.at < 10 * 60 * 1000) return feedCache.feed;
   try {
-    const feed = await fetchFeed(config.feedUrl);
+    const feed = await fetchFeed(url);
     feedCache = { at: Date.now(), feed };
     return feed;
   } catch {
