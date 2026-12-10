@@ -1,0 +1,27 @@
+nostr-cms — Linux x64
+=====================
+
+1. You need amy (the Amethyst CLI). This build does NOT bundle it, on purpose: use the copy
+   from Vitor's own release so you never have to trust ours.
+
+     https://github.com/vitorpamplona/amethyst/releases  ->  v1.22.0
+     amy-1.22.0-linux-x64.deb      (sudo dpkg -i ...)  -> puts `amy` on PATH
+     amy-1.22.0-linux-x64.tar.gz   (unpack, add amy/bin to PATH)
+
+   The app prefers an `amy` on PATH over any bundled copy, and says which one it is using
+   in the footer of the page.
+
+2. Run it:
+
+     chmod +x nostr-cms
+     ./nostr-cms
+
+   It opens http://127.0.0.1:8787 in your browser (set NOSTR_CMS_NO_BROWSER=1 to stop that).
+
+3. Pair a signer: click "Pair a signer", scan the QR with Amber, approve. The key stays in
+   Amber; this program only ever asks it to sign.
+
+Your drafts live in ~/.local/share/nostr-cms/nostr-cms.db (or $XDG_DATA_HOME). Nothing is sent
+anywhere except to the relays you publish to.
+
+MIT licence — see LICENSE and THIRD-PARTY.md.

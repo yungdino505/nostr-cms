@@ -61,6 +61,20 @@ Two layers now:
 - `amy encode nevent …` returns `{"nevent":"nevent1…"}`, not a bare string.
 - Worth reporting upstream once we have a second data point on a later version.
 
+## Releases
+
+`bun run dist` produces `out/dist/nostr-cms-linux-x64.tar.gz` and
+`out/dist/nostr-cms-windows-x64.tar.gz` — one compiled binary each (~49 MB and ~52 MB), no
+Bun and no build step for the person receiving it.
+
+**Neither bundles amy.** The app prefers an `amy` the user installed (PATH on Linux, or
+`vendor/amy/<version>` beside the binary), so a release contains none of Vitor's code, needs no
+redistribution notice, and nobody has to trust our copy of it. On Linux that means
+`dpkg -i amy-1.22.0-linux-x64.deb`; on Windows, unzip amy's release into `vendormy.22.0`.
+
+Both binaries open the app themselves — Edge in app mode on Windows, `xdg-open` on Linux —
+unless `NOSTR_CMS_NO_BROWSER=1` is set.
+
 ## Licence and building from source
 
 MIT — see `LICENSE`; `THIRD-PARTY.md` covers amy, Bun and the (zero) fonts.

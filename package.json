@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "Nostr publishing CMS — V2 (amy wrapper). See docs/DESIGN.md/docs/DESIGN.md",
+  "description": "Nostr publishing CMS \u2014 V2 (amy wrapper). See docs/DESIGN.md/docs/DESIGN.md",
   "scripts": {
     "test": "bun test",
     "sign-fixture": "bun run scripts/sign-fixture.ts",
@@ -11,7 +11,8 @@
     "publish-test": "bun run scripts/publish-test.ts",
     "dev": "bun run src/server.ts",
     "start": "bun run src/server.ts",
-    "feed": "bun run scripts/feed.ts"
+    "feed": "bun run scripts/feed.ts",
+    "dist": "sh scripts/dist.sh"
   },
   "dependencies": {
     "qrcode": "^1.5.4"

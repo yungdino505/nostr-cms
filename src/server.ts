@@ -443,4 +443,27 @@ function json(body: unknown, status = 200): Response {
 if (import.meta.main) {
   const app = createApp();
   console.log(`nostr-cms on ${app.server.url}  (db: ${databasePath()})`);
+
+  // One click: open it in a window that looks like an app, not a tab. Set
+  // NOSTR_CMS_NO_BROWSER=1 for a headless box or a deliberate tab.
+  if (process.env.NOSTR_CMS_NO_BROWSER !== "1") openBrowser(app.server.url.origin);
+}
+
+function openBrowser(url: string): void {
+  const attempts =
+    process.platform === "win32"
+      ? [["cmd", "/c", "start", "", "msedge", `--app=${url}`], ["cmd", "/c", "start", "", url]]
+      : process.platform === "darwin"
+        ? [["open", "-a", "Microsoft Edge", "--args", `--app=${url}`], ["open", url]]
+        : [["xdg-open", url]];
+
+  for (const cmd of attempts) {
+    try {
+      const proc = Bun.spawn({ cmd, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+      proc.unref?.();
+      return;
+    } catch {
+      // try the next one
+    }
+  }
 }
