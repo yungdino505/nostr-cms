@@ -61,6 +61,23 @@ Two layers now:
 - `amy encode nevent …` returns `{"nevent":"nevent1…"}`, not a bare string.
 - Worth reporting upstream once we have a second data point on a later version.
 
+## Install
+
+Download from the [latest release](https://github.com/yungdino505/nostr-cms/releases/latest),
+then install amy — the app uses your copy, not ours:
+
+```sh
+# Linux
+curl -LO https://github.com/vitorpamplona/amethyst/releases/download/v1.22.0/amy-1.22.0-linux-x64.deb
+sudo dpkg -i amy-1.22.0-linux-x64.deb
+tar xzf nostr-cms-linux-x64.tar.gz -C nostr-cms && cd nostr-cms && ./nostr-cms
+```
+
+Windows: unzip `nostr-cms-windows-x64.tar.gz` and unzip `amy-1.22.0-windows-x64.zip` into
+`vendormy.22.0` beside the exe, then run it. It opens `127.0.0.1:8787` itself.
+
+No Bun, no build step, nothing downloaded at runtime.
+
 ## Releases
 
 `bun run dist` produces `out/dist/nostr-cms-linux-x64.tar.gz` and
