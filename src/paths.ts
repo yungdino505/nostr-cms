@@ -1,0 +1,55 @@
+// Where this app keeps its things, on any OS, whether it was run from source or compiled.
+//
+// A compiled binary has no meaningful working directory (Bun resolves assets from a virtual
+// root), so nothing here may depend on CWD.
+
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+
+/** True when running as a `bun build --compile` executable. */
+export function isCompiled(): boolean {
+  return !process.execPath.toLowerCase().endsWith("bun.exe") && !process.execPath.toLowerCase().endsWith("/bun");
+}
+
+/** The folder the packaged app lives in (beside the executable), or the repo root in dev. */
+export function appHome(): string {
+  return isCompiled() ? dirname(process.execPath) : join(import.meta.dir, "..");
+}
+
+/** Per-OS data directory: the SQLite file lives here, not in the install folder. */
+export function dataDir(): string {
+  if (process.env.NOSTR_CMS_DATA_DIR) return process.env.NOSTR_CMS_DATA_DIR;
+  switch (process.platform) {
+    case "win32":
+      return join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "nostr-cms");
+    case "darwin":
+      return join(homedir(), "Library", "Application Support", "nostr-cms");
+    default:
+      return join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "nostr-cms");
+  }
+}
+
+export function databasePath(): string {
+  return process.env.NOSTR_CMS_DB ?? join(dataDir(), "nostr-cms.db");
+}
+
+/**
+ * amy's root: an explicit AMY_ROOT, else `vendor/amy/<version>` beside the app (packaged) or in
+ * the repo (source).
+ */
+export function amyRootFor(version: string): string {
+  if (process.env.AMY_ROOT) return process.env.AMY_ROOT;
+  return join(appHome(), "vendor", "amy", version);
+}
+
+export function requireAmy(version: string): string {
+  const root = amyRootFor(version);
+  if (!existsSync(join(root, "lib"))) {
+    throw new Error(
+      `amy ${version} not found at ${root}. ` +
+        `Download amy-${version}-<platform> and unpack it there (see README), or set AMY_ROOT.`,
+    );
+  }
+  return root;
+}

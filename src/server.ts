@@ -16,6 +16,8 @@
 //   POST /api/drafts/:id/publish  sign + publish every included event (needs {"confirm":true})
 //   GET  /api/drafts/:id/publishes  what actually went out
 
+import indexHtml from "../public/index.html" with { type: "text" };
+import themeCss from "../public/theme.css" with { type: "text" };
 import { prepareBundle, type BundleDraft } from "./lane";
 import { config, identities, laneFor, lanes, type Identity } from "./config";
 import { relaysFor, resolveRelays } from "./relays";
@@ -23,6 +25,7 @@ import { pubkeyHexFor } from "./identity";
 import { publishBundle } from "./publish";
 import type { Runner } from "./publish";
 import { fetchFeed, type Feed } from "./feed";
+import { databasePath } from "./paths";
 import {
   deleteDraft,
   getDraft,
@@ -52,7 +55,7 @@ export interface AppOptions {
 }
 
 export function createApp(options: AppOptions = {}) {
-  const db: Db = openDb(options.dbPath ?? "out/nostr-cms.db");
+  const db: Db = openDb(options.dbPath ?? databasePath());
   const identityList = options.identities ?? identities;
 
   async function resolveIdentity(id?: string): Promise<Identity> {
@@ -77,15 +80,11 @@ export function createApp(options: AppOptions = {}) {
       const path = url.pathname;
 
       if (req.method === "GET" && (path === "/" || path === "/index.html")) {
-        return new Response(Bun.file(new URL("../public/index.html", import.meta.url)), {
-          headers: { "content-type": "text/html; charset=utf-8" },
-        });
+        return new Response(indexHtml, { headers: { "content-type": "text/html; charset=utf-8" } });
       }
 
       if (req.method === "GET" && path === "/theme.css") {
-        return new Response(Bun.file(new URL("../public/theme.css", import.meta.url)), {
-          headers: { "content-type": "text/css; charset=utf-8" },
-        });
+        return new Response(themeCss, { headers: { "content-type": "text/css; charset=utf-8" } });
       }
 
       if (req.method === "GET" && path === "/api/identities") {
@@ -352,6 +351,6 @@ function json(body: unknown, status = 200): Response {
 }
 
 if (import.meta.main) {
-  const app = createApp({ dbPath: process.env.NOSTR_CMS_DB ?? "out/nostr-cms.db" });
-  console.log(`nostr-cms on ${app.server.url}  (db: ${process.env.NOSTR_CMS_DB ?? "out/nostr-cms.db"})`);
+  const app = createApp();
+  console.log(`nostr-cms on ${app.server.url}  (db: ${databasePath()})`);
 }

@@ -13,6 +13,7 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { requireAmy } from "./paths";
 
 export const AMY_VERSION = "1.22.0";
 
@@ -46,15 +47,7 @@ export interface AmyOptions {
 }
 
 function amyRoot(): string {
-  const fromEnv = process.env.AMY_ROOT;
-  const root = fromEnv ?? join(import.meta.dir, "..", "vendor", "amy", AMY_VERSION);
-  if (!existsSync(join(root, "lib"))) {
-    throw new Error(
-      `amy ${AMY_VERSION} not found at ${root}. ` +
-        `Download amy-${AMY_VERSION}-windows-x64.zip and unzip it there (see README).`,
-    );
-  }
-  return root;
+  return requireAmy(AMY_VERSION);
 }
 
 export async function runAmy(opts: AmyOptions): Promise<AmyResult> {
