@@ -63,7 +63,12 @@ Two layers now:
 
 ## Licence and building from source
 
-MIT — see `LICENSE`; `THIRD-PARTY.md` covers amy, Bun and the (zero) fonts. Nothing here is
+MIT — see `LICENSE`; `THIRD-PARTY.md` covers amy, Bun and the (zero) fonts.
+
+MIT covers the *code*, not the *name*. Anyone may fork and even sell a fork; they may not call
+it Hot Wax, which is the part that actually protects users from being sold something that looks
+official. The licence's copyright line also carries the upstream URL, because a fork has to
+reproduce that notice and its readers then know where the free original is. Nothing here is
 vendored except optionally amy, and an unmodified copy of it must keep Amethyst's MIT notice.
 
 From a clean checkout:

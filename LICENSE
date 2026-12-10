@@ -2,6 +2,10 @@ MIT License
 
 Copyright (c) 2026 Logan (Hot Wax Club)
 
+Upstream: https://github.com/<owner>/nostr-cms  (replace before publishing)
+If you fork this, keep this notice — it is the only thing that tells your users where the
+original lives.
+
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
