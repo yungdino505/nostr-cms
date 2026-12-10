@@ -16,6 +16,16 @@ import { join } from "node:path";
 
 export const AMY_VERSION = "1.22.0";
 
+/**
+ * The bundled runtime ships `java.exe` on Windows and `java` elsewhere. Everything else about
+ * this app is platform-neutral (Bun, bun:sqlite, 127.0.0.1, plain HTML), so this is the only
+ * place the OS leaks in — and the only thing to change when the vendored build is not the
+ * Windows one.
+ */
+export function javaBinary(platform: string = process.platform): string {
+  return platform === "win32" ? "java.exe" : "java";
+}
+
 export interface AmyResult {
   code: number;
   /** Parsed stdout JSON (amy --json emits one JSON object per success). */
@@ -49,7 +59,7 @@ function amyRoot(): string {
 
 export async function runAmy(opts: AmyOptions): Promise<AmyResult> {
   const root = amyRoot();
-  const java = join(root, "runtime", "bin", "java.exe");
+  const java = join(root, "runtime", "bin", javaBinary());
   if (!existsSync(java)) throw new Error(`bundled JVM missing: ${java}`);
 
   const globalFlags = ["--json", ...(opts.flags ?? [])];

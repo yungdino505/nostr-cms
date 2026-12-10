@@ -61,12 +61,24 @@ Two layers now:
 - `amy encode nevent …` returns `{"nevent":"nevent1…"}`, not a bare string.
 - Worth reporting upstream once we have a second data point on a later version.
 
+## Platform
+
+The app itself is platform-neutral: Bun, `bun:sqlite`, a server on `127.0.0.1`, plain HTML, no
+native modules. The only OS-specific line is in `src/amyRunner.ts`, which picks `java.exe` on
+Windows and `java` elsewhere from the bundled runtime.
+
+What *is* Windows-specific is the vendored build: `vendor/amy/1.22.0` is the windows-x64 zip.
+On macOS or Linux, drop the matching `amy-1.22.0-*` archive in the same place (`-macos-arm64`,
+`-linux-x64`, `-linux-arm64`) and nothing else changes. amy keeps its state in `~/.amy` on
+every platform.
+
 ## Fetching amy
 
 The binary is not in git (144 MB). To restore it:
 
 ```powershell
-# https://github.com/vitorpamplona/amethyst/releases  → v1.22.0
+# Windows. https://github.com/vitorpamplona/amethyst/releases  → v1.22.0
+# (macOS/Linux: swap the asset name for amy-1.22.0-macos-arm64.tar.gz or amy-1.22.0-linux-x64.tar.gz)
 curl -L -o "$env:TEMP\amy.zip" `
   "https://github.com/vitorpamplona/amethyst/releases/download/v1.22.0/amy-1.22.0-windows-x64.zip"
 mkdir vendor\amy\1.22.0

@@ -46,3 +46,14 @@ describe("nonAscii", () => {
     expect(nonAscii("🎙 hotwax")).toEqual(["🎙"]);
   });
 });
+
+// The only OS-specific line in the app.
+import { javaBinary } from "../src/amyRunner";
+
+describe("bundled runtime binary", () => {
+  test("is java.exe on Windows and java elsewhere", () => {
+    expect(javaBinary("win32")).toBe("java.exe");
+    expect(javaBinary("darwin")).toBe("java");
+    expect(javaBinary("linux")).toBe("java");
+  });
+});
