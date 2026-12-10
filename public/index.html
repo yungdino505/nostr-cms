@@ -6,6 +6,8 @@
     <link rel="stylesheet" href="/theme.css" />
     <style>
       * { box-sizing: border-box; }
+      /* A rule like .identity-bar { display: flex } beats the hidden attribute; make it stick. */
+      [hidden] { display: none !important; }
       body { background: var(--bg); color: var(--ink); font: 16px/1.55 var(--font-body); margin: 0; }
       main { max-width: 52rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
       h1 { font-family: var(--font-display); font-size: 1.6rem; margin: 0 0 0.25rem; letter-spacing: -0.01em; }
@@ -87,11 +89,20 @@
           This app has no show baked in. Tell it which feed to read and which signer to publish with.
         </p>
 
-        <div id="setup-feed-step">
-          <label for="setup-feed">Your podcast RSS feed</label>
+        <div id="setup-name-step">
+          <label for="setup-name">What should this account be called?</label>
+          <input id="setup-name" type="text" placeholder="e.g. Hot Wax Social Club" />
+          <p class="hint" id="setup-name-result" style="margin:0.35rem 0 0">
+            Just the label on the switch — your npub is what clients see.
+          </p>
+        </div>
+
+        <div id="setup-feed-step" style="margin-top:1rem">
+          <label for="setup-feed">Your podcast RSS feed <span class="hint">(leave blank if you are not publishing a podcast)</span></label>
           <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap">
             <input id="setup-feed" type="text" placeholder="https://…/rss/…" style="flex:1; min-width:18rem" />
             <button type="button" class="ghost" id="setup-feed-check">Check it</button>
+            <button type="button" class="ghost" id="setup-feed-skip">No podcast</button>
           </div>
           <p class="hint" id="setup-feed-result" style="margin:0.4rem 0 0"></p>
         </div>
@@ -451,8 +462,12 @@
         currentId = null;
         renderContext();
         renderEvents();
-        // Only the episode lane has feed-backed context; merch has none.
-        document.getElementById("episode-fieldset").hidden = lane.context.length === 0;
+        // The episode block is only useful when there is a feed to pick from, or when the
+        // lane cannot work without one (the podcast lane errors if it is left empty).
+        const setupInfo = await (await fetch("/api/setup")).json();
+        const feedReady = Boolean(setupInfo.hasFeed && !setupInfo.feedSkipped);
+        const needsFeed = lane.context.some((f) => f.key === "podcastGuid" && f.required);
+        document.getElementById("episode-fieldset").hidden = !feedReady && !needsFeed;
         if (lane.context.length) await loadFeed();
         if (!opts.skipPreview) fetchPreview();
       }
@@ -622,6 +637,19 @@
         }
       }
 
+      async function saveName() {
+        const input = document.getElementById("setup-name");
+        if (!input) return;
+        const name = input.value.trim();
+        if (!name) return;
+        await writeFetch("/api/setup/name", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name }),
+        });
+        document.getElementById("setup-name-result").textContent = `Publishing as “${name}” once a signer is paired.`;
+      }
+
       async function loadSetup() {
         const setup = await (await fetch("/api/setup")).json();
         const panel = document.getElementById("setup");
@@ -630,10 +658,15 @@
         const feedResult = document.getElementById("setup-feed-result");
         const identityResult = document.getElementById("setup-identity-result");
 
+        const nameInput = document.getElementById("setup-name");
+        if (nameInput) nameInput.value = setup.identityName ?? "";
+
         if (setup.hasFeed) {
           document.getElementById("setup-feed-step").innerHTML =
-            `<p class="hint" style="margin:0">Feed: <strong>${setup.show?.title ?? setup.feedUrl}</strong>` +
-            (setup.show ? ` — ${setup.show.episodes} episodes` : "") + `</p>`;
+            setup.feedSkipped
+              ? `<p class="hint" style="margin:0">No podcast feed — only the merch lane will be available.</p>`
+              : `<p class="hint" style="margin:0">Feed: <strong>${setup.show?.title ?? setup.feedUrl}</strong>` +
+                (setup.show ? ` — ${setup.show.episodes} episodes` : "") + `</p>`;
         }
 
         if (setup.hasIdentity) {
@@ -742,13 +775,27 @@
         }
       }
 
-      (async () => {
+      async function loadLanes() {
         const data = await (await fetch("/api/lanes")).json();
-        lanes = data.lanes || [];
+        const setup = await (await fetch("/api/setup")).json();
+        const feedReady = setup.hasFeed && !setup.feedSkipped;
+        lanes = (data.lanes || []).filter((lane) => !lane.needsFeed || feedReady);
         const picker = document.getElementById("lane-picker");
-        for (const entry of lanes) {
-          picker.appendChild(el("option", { value: entry.id }, `${entry.title} — ${entry.events.map((e) => e.label).join(" + ")}`));
+        picker.innerHTML = "";
+        for (const lane of lanes) {
+          picker.appendChild(el("option", { value: lane.id }, `${lane.title} — ${lane.events.map((e) => e.label).join(" + ")}`));
         }
+        const all = data.lanes || [];
+        document.getElementById("lane-hint").textContent =
+          lanes.length < all.length
+            ? `${all.length - lanes.length} lane hidden until a feed is set`
+            : "";
+        return data;
+      }
+
+      (async () => {
+        const data = await loadLanes();
+        const picker = document.getElementById("lane-picker");
         picker.value = lanes.some((l) => l.id === data.default) ? data.default : lanes[0]?.id;
         picker.addEventListener("change", async () => {
           statusEl.hidden = true;
@@ -761,10 +808,26 @@
         renderActions();
         document.getElementById("pair-btn").addEventListener("click", startPairing);
 
+        document.getElementById("setup-name")?.addEventListener("change", saveName);
+
+        document.getElementById("setup-feed-skip")?.addEventListener("click", async () => {
+          await saveName();
+          const res = await writeFetch("/api/setup/feed", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ skip: true }),
+          });
+          if (res.ok) {
+            await loadLanes();
+            await loadSetup();
+          }
+        });
+
         document.getElementById("setup-feed-check")?.addEventListener("click", async () => {
           const url = document.getElementById("setup-feed").value.trim();
           const out = document.getElementById("setup-feed-result");
           out.textContent = "checking…";
+          await saveName();
           const res = await writeFetch("/api/setup/feed", {
             method: "POST",
             headers: { "content-type": "application/json" },

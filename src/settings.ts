@@ -32,6 +32,10 @@ export interface Settings {
   relays: string[];
   /** Which lane the form opens on. */
   defaultLane?: string;
+  /** True when the person said they do not publish a podcast, so no feed is expected. */
+  feedSkipped?: boolean;
+  /** What to call the identity created by the next pairing. */
+  identityName?: string;
 }
 
 /** The relays a fresh install falls back to when the publisher has no list. */
@@ -63,6 +67,8 @@ export function loadSettings(): Settings {
     identities: stored.identities ?? [],
     relays: envRelays ?? stored.relays ?? [...DEFAULT_RELAYS],
     defaultLane: stored.defaultLane,
+    feedSkipped: stored.feedSkipped,
+    identityName: stored.identityName,
   };
   return cache;
 }
@@ -88,7 +94,8 @@ export interface SetupState {
 }
 
 export function setupState(settings: Settings = loadSettings()): SetupState {
-  const hasFeed = Boolean(settings.feedUrl);
+  // A skipped feed counts as answered: not every publisher has a podcast.
+  const hasFeed = Boolean(settings.feedUrl) || settings.feedSkipped === true;
   const hasIdentity = settings.identities.length > 0;
   const missing: Array<"feed" | "identity"> = [];
   if (!hasFeed) missing.push("feed");

@@ -147,13 +147,17 @@ export function createApp(options: AppOptions = {}) {
           const state = pairingState();
           // A completed pairing is an identity: write it down once, when it lands.
           if (state.status === "paired" && state.npub && !loadSettings().identities.some((i) => i.npub === state.npub)) {
-            const name = loadSettings().identities.length === 0 ? "My account" : `Account ${loadSettings().identities.length + 1}`;
+            const settings = loadSettings();
+            const name =
+              (settings.identityName ?? "").trim() ||
+              (settings.identities.length === 0 ? "My account" : `Account ${settings.identities.length + 1}`);
             upsertIdentity({
               id: accountName(name, state.npub),
               name,
               npub: state.npub,
               account: state.account,
             });
+            saveSettings({ identityName: undefined });
           }
           return json(state);
         }
@@ -218,13 +222,19 @@ export function createApp(options: AppOptions = {}) {
         return json({
           ...state,
           feedUrl: settings.feedUrl,
+          feedSkipped: settings.feedSkipped === true,
+          identityName: settings.identityName ?? "",
           show,
           identities: settings.identities.map((i) => ({ id: i.id, name: i.name, npub: i.npub })),
         });
       }
 
       if (path === "/api/setup/feed" && req.method === "POST") {
-        const body = (await readJson<{ url?: string }>(req)) ?? {};
+        const body = (await readJson<{ url?: string; skip?: boolean }>(req)) ?? {};
+        if (body.skip === true) {
+          saveSettings({ feedSkipped: true, feedUrl: undefined });
+          return json({ ok: true, skipped: true });
+        }
         const url = body.url?.trim();
         if (!url || !/^https?:\/\//i.test(url)) {
           return json({ ok: false, error: "bad_url", errors: [{ where: "feed", message: "That needs to be an http(s) RSS URL" }] }, 400);
@@ -242,9 +252,17 @@ export function createApp(options: AppOptions = {}) {
             400,
           );
         }
-        saveSettings({ feedUrl: url });
+        saveSettings({ feedUrl: url, feedSkipped: false });
         feedCache = { at: Date.now(), feed };
         return json({ ok: true, show: { title: feed.title, episodes: feed.episodes.length, podcastGuid: feed.podcastGuid } });
+      }
+
+      if (path === "/api/setup/name" && req.method === "POST") {
+        const body = (await readJson<{ name?: string }>(req)) ?? {};
+        const name = (body.name ?? "").trim().slice(0, 60);
+        if (!name) return json({ ok: false, error: "bad_name" }, 400);
+        saveSettings({ identityName: name });
+        return json({ ok: true, name });
       }
 
       if (req.method === "GET" && path === "/api/identities") {
@@ -298,6 +316,9 @@ export function createApp(options: AppOptions = {}) {
             id: l.id,
             title: l.title,
             conventionsVersion: l.conventionsVersion,
+            // Only a lane that *requires* episode facts needs a feed. Merch lists the same
+            // field as optional (for attaching a listing to an episode), so it does not.
+            needsFeed: l.context.some((f) => f.key === "podcastGuid" && f.required),
             events: l.events.map((e) => ({ id: e.id, kind: e.kind, label: e.label })),
           })),
           default: DEFAULT_LANE,
