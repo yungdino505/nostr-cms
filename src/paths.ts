@@ -64,7 +64,34 @@ export function resolveAmy(version: string): AmySource {
   const onPath = Bun.which("amy");
   if (onPath) return { mode: "path", binary: onPath };
 
+  // Distro packages do not always leave a symlink on PATH (Debian's amy .deb unpacks to /opt).
+  for (const candidate of [
+    "/opt/amy/bin/amy",
+    "/usr/lib/amy/bin/amy",
+    "/usr/share/amy/bin/amy",
+    "/usr/local/opt/amy/bin/amy",
+    "/opt/homebrew/bin/amy",
+  ]) {
+    if (existsSync(candidate)) return { mode: "path", binary: candidate };
+  }
+
   return { mode: "bundled", root: bundled }; // missing; the runner reports it clearly
+}
+
+export interface AmyStatus {
+  mode: "env" | "bundled" | "path";
+  location: string;
+  /** False when the configured source does not exist — usually "amy is not installed". */
+  present: boolean;
+}
+
+/** What amy we would use, and whether it is actually there. Never throws. */
+export function amyStatus(version: string): AmyStatus {
+  const source = resolveAmy(version);
+  const location = source.mode === "path" ? source.binary : source.root;
+  const present =
+    source.mode === "path" ? existsSync(source.binary) : existsSync(join(source.root, "lib"));
+  return { mode: source.mode, location, present };
 }
 
 export function requireAmy(version: string): string {

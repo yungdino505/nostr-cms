@@ -25,7 +25,7 @@ import { pubkeyHexFor } from "./identity";
 import { publishBundle } from "./publish";
 import type { Runner } from "./publish";
 import { fetchFeed, type Feed } from "./feed";
-import { databasePath, dataDir, resolveAmy } from "./paths";
+import { amyStatus, databasePath, dataDir } from "./paths";
 import { cancelPairing, pairingQr, pairingState, startPairing } from "./pairing";
 import { AMY_VERSION } from "./amyRunner";
 import {
@@ -162,13 +162,16 @@ export function createApp(options: AppOptions = {}) {
       }
 
       if (req.method === "GET" && path === "/api/health") {
-        const source = resolveAmy(AMY_VERSION);
+        const amy = amyStatus(AMY_VERSION);
         return json({
+          // False means every publish and every relay lookup will fail with a clear reason.
+          amyUsable: amy.present,
           amy: {
             version: AMY_VERSION,
             // "path" means the user installed amy themselves and we are using theirs.
-            source: source.mode,
-            location: source.mode === "path" ? source.binary : source.root,
+            source: amy.mode,
+            location: amy.location,
+            present: amy.present,
           },
           dataDir: dataDir(),
           database: databasePath(),
@@ -178,7 +181,17 @@ export function createApp(options: AppOptions = {}) {
       if (req.method === "GET" && path === "/api/identities") {
         const out = [];
         for (const identity of identityList) {
-          const { relays, fromPubkey } = await relaySetFor(identity);
+          let relays: string[] = [...config.relays];
+          let fromPubkey = false;
+          let unavailable: string | undefined;
+          try {
+            const resolved = await relaySetFor(identity);
+            relays = resolved.relays;
+            fromPubkey = resolved.fromPubkey;
+          } catch (err) {
+            // Almost always "amy is not installed yet". Say so instead of a stack trace.
+            unavailable = String((err as Error)?.message ?? err);
+          }
           out.push({
             id: identity.id,
             name: identity.name,
@@ -187,6 +200,7 @@ export function createApp(options: AppOptions = {}) {
             note: identity.note,
             relays,
             relaysFromPubkey: fromPubkey,
+            unavailable,
           });
         }
         return json({ identities: out });

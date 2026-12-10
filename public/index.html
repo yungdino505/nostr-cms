@@ -94,6 +94,15 @@
         <button type="button" class="ghost" id="pair-btn" style="margin-left:auto">Pair a signer</button>
       </div>
 
+      <aside id="amy-missing" class="fail" hidden>
+        <strong>amy isn’t installed yet</strong>
+        <p class="hint" style="margin:0.4rem 0 0">
+          This app signs and publishes through <code>amy</code> (the Amethyst CLI). Install it, then
+          reload — it needs to be on your PATH or in <code>vendor/amy/&lt;version&gt;</code> beside this program.
+        </p>
+        <p class="hint" id="amy-missing-detail" style="margin:0.4rem 0 0"></p>
+      </aside>
+
       <aside id="pair-panel" hidden>
         <div style="display:flex; gap:1.25rem; align-items:flex-start; flex-wrap:wrap">
           <div id="pair-qr" style="background:#fff; padding:8px; border-radius:4px; line-height:0"></div>
@@ -223,6 +232,7 @@
           (selectedIdentity?.relaysFromPubkey
             ? `${relaysShown.length} relays from its NIP-65 list`
             : `${relaysShown.length} fallback relays (no NIP-65 list found)`);
+        if (selectedIdentity?.unavailable) note.textContent = "relay list unavailable — amy is not installed";
       }
 
       function renderActions() {
@@ -602,6 +612,13 @@
       async function loadAbout() {
         try {
           const h = await (await fetch("/api/health")).json();
+          const banner = document.getElementById("amy-missing");
+          if (h.amy?.present === false) {
+            banner.hidden = false;
+            document.getElementById("amy-missing-detail").textContent = h.amy.location;
+          } else {
+            banner.hidden = true;
+          }
           const from =
             h.amy.source === "path"
               ? "amy you installed yourself"
