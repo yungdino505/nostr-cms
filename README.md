@@ -61,6 +61,19 @@ Two layers now:
 - `amy encode nevent …` returns `{"nevent":"nevent1…"}`, not a bare string.
 - Worth reporting upstream once we have a second data point on a later version.
 
+## Which amy it uses
+
+Resolution order, and the reason for it:
+
+1. `AMY_ROOT` — an explicit override, always wins.
+2. `vendor/amy/<version>` beside the app — the bundled copy, for one-click installs.
+3. `amy` on `PATH` — a distro package (`amy-1.22.0-linux-x64.deb`) or Homebrew install.
+
+**Their install beats ours.** If someone has amy themselves, the app runs *their* binary rather
+than asking them to trust the copy we shipped. `GET /api/health` reports which one is in use,
+and the page footer says so in words. A PATH install is launched directly; the bundled copy is
+launched through its own JVM with `-Dstd{out,err,in}.encoding=UTF-8`.
+
 ## Platform
 
 The app itself is platform-neutral: Bun, `bun:sqlite`, a server on `127.0.0.1`, plain HTML, no

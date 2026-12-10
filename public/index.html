@@ -121,6 +121,8 @@
         <tbody id="drafts"></tbody>
       </table>
 
+      <p class="meta" id="about"></p>
+
       <h2>Published</h2>
       <table>
         <thead><tr><th>Event</th><th>Relays</th><th></th></tr></thead>
@@ -498,6 +500,22 @@
         }
       });
 
+      async function loadAbout() {
+        try {
+          const h = await (await fetch("/api/health")).json();
+          const from =
+            h.amy.source === "path"
+              ? "amy you installed yourself"
+              : h.amy.source === "env"
+                ? "amy from AMY_ROOT"
+                : "the copy shipped with the app";
+          document.getElementById("about").textContent =
+            `amy ${h.amy.version} — ${from} · data in ${h.dataDir}`;
+        } catch {
+          /* the footer is a courtesy */
+        }
+      }
+
       async function loadDrafts() {
         const { drafts } = await (await fetch("/api/drafts")).json();
         const body = document.getElementById("drafts");
@@ -587,6 +605,7 @@
         }
 
         renderActions();
+        await loadAbout();
         await loadDrafts();
         await loadPublished();
 

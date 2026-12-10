@@ -57,3 +57,29 @@ describe("bundled runtime binary", () => {
     expect(javaBinary("linux")).toBe("java");
   });
 });
+
+import { resolveAmy } from "../src/paths";
+
+describe("where amy comes from", () => {
+  test("AMY_ROOT wins over everything", () => {
+    const previous = process.env.AMY_ROOT;
+    process.env.AMY_ROOT = "C:\somewhere\amy";
+    try {
+      expect(resolveAmy("1.22.0")).toEqual({ mode: "env", root: "C:\somewhere\amy" });
+    } finally {
+      if (previous === undefined) delete process.env.AMY_ROOT;
+      else process.env.AMY_ROOT = previous;
+    }
+  });
+
+  test("without it, we fall back to the bundled copy or PATH — never to a guess", () => {
+    const previous = process.env.AMY_ROOT;
+    delete process.env.AMY_ROOT;
+    try {
+      const source = resolveAmy("1.22.0");
+      expect(["bundled", "path"]).toContain(source.mode);
+    } finally {
+      if (previous !== undefined) process.env.AMY_ROOT = previous;
+    }
+  });
+});

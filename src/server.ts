@@ -25,7 +25,8 @@ import { pubkeyHexFor } from "./identity";
 import { publishBundle } from "./publish";
 import type { Runner } from "./publish";
 import { fetchFeed, type Feed } from "./feed";
-import { databasePath } from "./paths";
+import { databasePath, dataDir, resolveAmy } from "./paths";
+import { AMY_VERSION } from "./amyRunner";
 import {
   deleteDraft,
   getDraft,
@@ -85,6 +86,20 @@ export function createApp(options: AppOptions = {}) {
 
       if (req.method === "GET" && path === "/theme.css") {
         return new Response(themeCss, { headers: { "content-type": "text/css; charset=utf-8" } });
+      }
+
+      if (req.method === "GET" && path === "/api/health") {
+        const source = resolveAmy(AMY_VERSION);
+        return json({
+          amy: {
+            version: AMY_VERSION,
+            // "path" means the user installed amy themselves and we are using theirs.
+            source: source.mode,
+            location: source.mode === "path" ? source.binary : source.root,
+          },
+          dataDir: dataDir(),
+          database: databasePath(),
+        });
       }
 
       if (req.method === "GET" && path === "/api/identities") {

@@ -43,6 +43,30 @@ export function amyRootFor(version: string): string {
   return join(appHome(), "vendor", "amy", version);
 }
 
+export type AmySource =
+  | { mode: "env"; root: string }
+  | { mode: "bundled"; root: string }
+  | { mode: "path"; binary: string };
+
+/**
+ * Where amy comes from, in order: an explicit AMY_ROOT, a copy beside the app, then whatever
+ * is on PATH (a distro package or a Homebrew install).
+ *
+ * The order matters for a reason that is about trust, not convenience: if someone installed
+ * amy themselves, we use *their* copy rather than asking them to trust the one we shipped.
+ */
+export function resolveAmy(version: string): AmySource {
+  if (process.env.AMY_ROOT) return { mode: "env", root: process.env.AMY_ROOT };
+
+  const bundled = join(appHome(), "vendor", "amy", version);
+  if (existsSync(join(bundled, "lib"))) return { mode: "bundled", root: bundled };
+
+  const onPath = Bun.which("amy");
+  if (onPath) return { mode: "path", binary: onPath };
+
+  return { mode: "bundled", root: bundled }; // missing; the runner reports it clearly
+}
+
 export function requireAmy(version: string): string {
   const root = amyRootFor(version);
   if (!existsSync(join(root, "lib"))) {

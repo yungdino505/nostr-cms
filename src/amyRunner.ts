@@ -13,7 +13,7 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { requireAmy } from "./paths";
+import { resolveAmy } from "./paths";
 
 export const AMY_VERSION = "1.22.0";
 
@@ -46,29 +46,46 @@ export interface AmyOptions {
   flags?: string[];
 }
 
-function amyRoot(): string {
-  return requireAmy(AMY_VERSION);
-}
+/** How to start amy: a PATH install runs directly, a bundled copy runs through its own JVM. */
+function launchPrefix(): { cmd: string[]; jvmFlags: string[] } {
+  const source = resolveAmy(AMY_VERSION);
 
-export async function runAmy(opts: AmyOptions): Promise<AmyResult> {
-  const root = amyRoot();
+  // A distro/Homebrew install is its own launcher — JVM flags would be passed as arguments.
+  if (source.mode === "path") return { cmd: [source.binary], jvmFlags: [] };
+
+  const root = source.root;
+  if (!existsSync(join(root, "lib"))) {
+    throw new Error(
+      `amy ${AMY_VERSION} not found at ${root}, and no \`amy\` on PATH. ` +
+        `Install amy (a package or release zip), unpack it into ${root}, or set AMY_ROOT.`,
+    );
+  }
   const java = join(root, "runtime", "bin", javaBinary());
   if (!existsSync(java)) throw new Error(`bundled JVM missing: ${java}`);
 
+  return {
+    cmd: [java],
+    // Without these, amy writes JSON in the platform charset and non-ASCII comes back mangled.
+    jvmFlags: [
+      "-Djava.awt.headless=true",
+      "-Dstdout.encoding=UTF-8",
+      "-Dstderr.encoding=UTF-8",
+      "-Dstdin.encoding=UTF-8",
+      "-cp",
+      join(root, "lib", "*"),
+      "com.vitorpamplona.amethyst.cli.MainKt",
+    ],
+  };
+}
+
+export async function runAmy(opts: AmyOptions): Promise<AmyResult> {
   const globalFlags = ["--json", ...(opts.flags ?? [])];
   if (opts.account) globalFlags.push("--account", opts.account);
 
+  const launch = launchPrefix();
   const cmd = [
-    java,
-    "-Djava.awt.headless=true",
-    // Without these, amy writes JSON using the Windows default charset and non-ASCII comes
-    // back mangled. (Input is still lossy — see src/verify.ts.)
-    "-Dstdout.encoding=UTF-8",
-    "-Dstderr.encoding=UTF-8",
-    "-Dstdin.encoding=UTF-8",
-    "-cp",
-    join(root, "lib", "*"),
-    "com.vitorpamplona.amethyst.cli.MainKt",
+    ...launch.cmd,
+    ...launch.jvmFlags,
     // Global flags come before the verb. This order is not cosmetic.
     ...globalFlags,
     ...opts.argv,
