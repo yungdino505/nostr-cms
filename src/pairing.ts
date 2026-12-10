@@ -1,7 +1,8 @@
 // Pairing a signer (NIP-46) from inside the app.
 //
 // `amy login --nostrconnect` prints a `nostrconnect://` offer and waits for a signer to answer.
-// That offer is what becomes a QR code: scan it in Amber, approve, and amy persists a bunker
+// That offer is what becomes a QR code: scan it in any NIP-46 signer (Amber, Clave, nsec.app),
+// approve, and amy persists a bunker
 // account — no private key on this machine, which is decision 6 of the handoff.
 //
 // One pairing at a time, held in memory. The process is ours to kill: if the user closes the

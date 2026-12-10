@@ -18,8 +18,8 @@ nostr-cms — Linux x64
 
    It opens http://127.0.0.1:8787 in your browser (set NOSTR_CMS_NO_BROWSER=1 to stop that).
 
-3. Pair a signer: click "Pair a signer", scan the QR with Amber, approve. The key stays in
-   Amber; this program only ever asks it to sign.
+3. Pair a signer: click "Pair a signer" and scan the QR with any NIP-46 signer (Amber, Clave,
+   nsec.app). The key stays in the signer; this program only ever asks it to sign.
 
 Your drafts live in ~/.local/share/nostr-cms/nostr-cms.db (or $XDG_DATA_HOME). Nothing is sent
 anywhere except to the relays you publish to.

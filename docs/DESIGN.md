@@ -19,7 +19,8 @@ happens only when you publish. One SQLite file holds every draft and every publi
    ids. The merch lane uses them only when a listing is attached to an episode.
 5. **No feed, ever.** Only the owner's own events and things referencing them. A feed is how this
    kind of project dies.
-6. **Signing is NIP-46 through amy — never a local nsec.** Paired once by QR. Amber must be
+6. **Signing is NIP-46 through amy — never a local nsec.** Paired once by QR with any NIP-46
+   signer (Amber, Clave, nsec.app). The signer must be
    reachable at publish; that failure belongs on the compose screen, not at the deadline.
 7. **Platform: local web app on 127.0.0.1, Windows-first, Bun + TypeScript, one process.**
 8. **Harden the seams, not the surface.** Hard blocks on signing, publishing and deleting;

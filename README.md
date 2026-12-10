@@ -24,7 +24,7 @@ browser (plain HTML, no build step)
   reason, and stores it against the draft.
 - **Relays from the identity** — targets are the publishing npub's own NIP-65 write relays, not a
   list baked into the app.
-- **A signer, not a key** — pairing is a QR scan into Amber over NIP-46. Nothing signs unless you
+- **A signer, not a key** — pairing is a QR scan into any NIP-46 signer (Amber, Clave, nsec.app). Nothing signs unless you
   approve it, and the key never touches this machine.
 
 ## Install
@@ -57,9 +57,9 @@ or the relay fallback.
 
 ## First run
 
-1. **Pair a signer** — click the button, scan the QR with Amber, approve. Tick "let Amber stop
-   asking" if you want the event kinds pre-approved; leave it unticked and Amber prompts per
-   signature instead.
+1. **Pair a signer** — click the button and scan the QR with your signer: Amber (Android, desktop),
+   Clave (iOS), nsec.app (web), or anything else speaking NIP-46. Tick "let your signer stop
+   asking" to pre-approve the event kinds; leave it unticked and it prompts per signature instead.
 2. **Pick an episode** — the podcast GUID, episode GUID and audio URL come from your RSS feed.
    Nothing to copy by hand.
 3. **Write, preview, publish** — the preview says in plain English what each event would contain,
@@ -93,7 +93,7 @@ Three independent gates before anything is signed:
    rebinding cannot reach the server by name.
 3. **`{"confirm": true}`** on publish, plus a draft that passed validation.
 
-And behind all of that, Amber asks (or has been told not to). This program can *ask* for
+And behind all of that, the signer asks (or has been told not to). This program can *ask* for
 signatures; it never holds a key.
 
 ## Why amy

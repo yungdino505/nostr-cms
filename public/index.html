@@ -140,15 +140,15 @@
         <div style="display:flex; gap:1.25rem; align-items:flex-start; flex-wrap:wrap">
           <div id="pair-qr" style="background:#fff; padding:8px; border-radius:4px; line-height:0"></div>
           <div style="flex:1; min-width:16rem">
-            <strong>Scan this with Amber</strong>
+            <strong>Scan this with your signer</strong>
             <p class="hint" id="pair-status" style="margin:0.4rem 0 0.8rem">starting…</p>
             <p class="hint" style="margin:0 0 0.8rem">
-              Amber holds the key; this machine only gets a connection that can ask it to sign.
+              Your signer holds the key — Amber, Clave, nsec.app, or anything else that speaks NIP-46. This machine only gets a connection that can ask it to sign.
               It waits a few minutes for you to scan.
             </p>
             <label class="switch" style="margin:0 0 0.9rem">
               <input type="checkbox" id="pair-trust">
-              <span>let Amber stop asking for each publish (pre-approve kinds 1, 30023, 30402)</span>
+              <span>let your signer stop asking for each publish (pre-approve kinds 1, 30023, 30402)</span>
             </label>
             <button type="button" class="ghost" id="pair-cancel">Cancel</button>
           </div>
@@ -615,7 +615,7 @@
 
         if (state.status === "waiting") {
           status.textContent = state.uri
-            ? "waiting for Amber to answer — scan the code, then approve."
+            ? "waiting for your signer to answer — scan the code, then approve."
             : "asking amy for an offer…";
           if (state.uri && !qr.dataset.shown) {
             qr.innerHTML = `<img alt="pairing QR" width="240" height="240" src="/api/pair/qr?t=${Date.now()}">`;
