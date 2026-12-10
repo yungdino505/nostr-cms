@@ -98,13 +98,28 @@
         </div>
 
         <div id="setup-feed-step" style="margin-top:1rem">
-          <label for="setup-feed">Your podcast RSS feed <span class="hint">(leave blank if you are not publishing a podcast)</span></label>
+          <label for="setup-feed">Your podcast <span class="hint">— feed URL, website, or an episode link</span></label>
           <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap">
-            <input id="setup-feed" type="text" placeholder="https://…/rss/…" style="flex:1; min-width:18rem" />
-            <button type="button" class="ghost" id="setup-feed-check">Check it</button>
+            <input id="setup-feed" type="text" placeholder="https://…/rss/… or hotwax.club" style="flex:1; min-width:18rem" />
+            <button type="button" class="ghost" id="setup-feed-check">Find it</button>
             <button type="button" class="ghost" id="setup-feed-skip">No podcast</button>
           </div>
           <p class="hint" id="setup-feed-result" style="margin:0.4rem 0 0"></p>
+
+          <p class="hint" style="margin:0.6rem 0 0">
+            Don't have any of those?
+            <button type="button" class="ghost" id="setup-search-toggle">Search by show name</button>
+          </p>
+          <div id="setup-search-box" hidden style="margin-top:0.5rem">
+            <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap">
+              <input id="setup-search-term" type="text" placeholder="show name" style="flex:1; min-width:14rem" />
+              <button type="button" class="ghost" id="setup-search-go">Search</button>
+            </div>
+            <p class="hint" style="margin:0.35rem 0 0">
+              This one asks Apple's podcast directory, so the words you type leave this machine.
+            </p>
+            <div id="setup-search-results"></div>
+          </div>
         </div>
 
         <div id="setup-identity-step" style="margin-top:1rem">
@@ -824,22 +839,83 @@
         });
 
         document.getElementById("setup-feed-check")?.addEventListener("click", async () => {
-          const url = document.getElementById("setup-feed").value.trim();
+          const input = document.getElementById("setup-feed").value.trim();
           const out = document.getElementById("setup-feed-result");
-          out.textContent = "checking…";
+          out.textContent = "looking…";
           await saveName();
-          const res = await writeFetch("/api/setup/feed", {
+          const res = await writeFetch("/api/setup/resolve", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ url }),
+            body: JSON.stringify({ input }),
           });
           const payload = await res.json();
           if (!res.ok) {
-            out.textContent = payload.errors?.[0]?.message ?? "could not read that feed";
+            out.textContent = payload.errors?.[0]?.message ?? "could not find a feed there";
             return;
           }
-          out.textContent = `✓ ${payload.show.title} — ${payload.show.episodes} episodes`;
-          await loadLane(laneId, { skipPreview: true });
+          const how = { feed: "a feed URL", website: "its website", apple: "an Apple link", guess: "a likely path", pagediscovery: "a page" }[payload.via] ?? "that";
+          out.textContent = `✓ ${payload.show.title} — ${payload.show.episodes} episodes (found from ${how})`;
+          await loadLanes();
+          await loadSetup();
+        });
+
+        document.getElementById("setup-search-toggle")?.addEventListener("click", () => {
+          const box = document.getElementById("setup-search-box");
+          box.hidden = !box.hidden;
+          document.getElementById("setup-search-term")?.focus();
+        });
+
+        const doSearch = async () => {
+          const term = document.getElementById("setup-search-term").value.trim();
+          const results = document.getElementById("setup-search-results");
+          if (term.length < 3) {
+            results.textContent = "Three characters at least.";
+            return;
+          }
+          results.textContent = "searching Apple's directory…";
+          const res = await writeFetch("/api/setup/search", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ term }),
+          });
+          const payload = await res.json();
+          if (!res.ok) {
+            results.textContent = payload.errors?.[0]?.message ?? "search failed";
+            return;
+          }
+          results.innerHTML = "";
+          if (!payload.hits.length) {
+            results.textContent = "Nothing found. Paste the feed URL from your host instead.";
+            return;
+          }
+          for (const hit of payload.hits) {
+            const row = el("div", { style: "display:flex; gap:0.6rem; align-items:center; margin-top:0.5rem" });
+            const pick = el("button", { type: "button", className: "ghost", textContent: "Use this" });
+            pick.addEventListener("click", async () => {
+              document.getElementById("setup-feed").value = hit.feedUrl;
+              await saveName();
+              const chosen = await writeFetch("/api/setup/feed", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ url: hit.feedUrl }),
+              });
+              const got = await chosen.json();
+              document.getElementById("setup-feed-result").textContent = chosen.ok
+                ? `✓ ${got.show.title} — ${got.show.episodes} episodes`
+                : (got.errors?.[0]?.message ?? "could not read that feed");
+              if (chosen.ok) {
+                results.innerHTML = "";
+                await loadLanes();
+                await loadSetup();
+              }
+            });
+            row.append(pick, el("span", {}, `${hit.title} — ${hit.author}${hit.episodes ? ` (${hit.episodes} episodes)` : ""}`));
+            results.appendChild(row);
+          }
+        };
+        document.getElementById("setup-search-go")?.addEventListener("click", doSearch);
+        document.getElementById("setup-search-term")?.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); doSearch(); }
         });
 
         document.getElementById("setup-pair")?.addEventListener("click", startPairing);

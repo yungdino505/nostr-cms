@@ -151,3 +151,29 @@ describe("a listing that belongs to an episode", () => {
     expect(b.events.find((e) => e.id === "announcement")!.enabled).toBe(false);
   });
 });
+
+// Feed discovery: the parts that can be tested without the network.
+import { appleShowId, rssHrefFromHtml, stripJsonNoise } from "../src/discover";
+
+describe("feed discovery", () => {
+  test("finds the feed a page advertises, absolute or relative", () => {
+    const absolute = '<link rel="alternate" type="application/rss+xml" href="https://www.hotwax.club/rss/">';
+    expect(rssHrefFromHtml(absolute, "https://hotwax.club/")).toBe("https://www.hotwax.club/rss/");
+    const relative = '<link rel="alternate" type="application/rss+xml" title="x" href="/feed.xml">';
+    expect(rssHrefFromHtml(relative, "https://example.com/show")).toBe("https://example.com/feed.xml");
+  });
+
+  test("returns nothing when the page does not advertise one", () => {
+    expect(rssHrefFromHtml("<html><body>hello</body></html>", "https://example.com")).toBeNull();
+  });
+
+  test("pulls the show id out of an Apple podcast URL", () => {
+    expect(appleShowId(new URL("https://podcasts.apple.com/us/podcast/hot-wax-club/id1559484927"))).toBe("1559484927");
+    expect(appleShowId(new URL("https://podcasts.apple.com/us/podcast/hot-wax-club/id1559484927?i=1000"))).toBe("1559484927");
+    expect(appleShowId(new URL("https://example.com/id123"))).toBe("123");
+  });
+
+  test("tolerates the blank lines Apple puts before its JSON", () => {
+    expect(stripJsonNoise('\n\n {"resultCount":0}')).toBe('{"resultCount":0}');
+  });
+});

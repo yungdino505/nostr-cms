@@ -33,6 +33,7 @@ import { pubkeyHexFor } from "./identity";
 import { publishBundle } from "./publish";
 import type { Runner } from "./publish";
 import { fetchFeed, type Feed } from "./feed";
+import { resolveInput, searchDirectory } from "./discover";
 import { amyStatus, databasePath, dataDir } from "./paths";
 import { cancelPairing, pairingQr, pairingState, startPairing } from "./pairing";
 import { AMY_VERSION } from "./amyRunner";
@@ -227,6 +228,40 @@ export function createApp(options: AppOptions = {}) {
           show,
           identities: settings.identities.map((i) => ({ id: i.id, name: i.name, npub: i.npub })),
         });
+      }
+
+      if (path === "/api/setup/resolve" && req.method === "POST") {
+        const body = (await readJson<{ input?: string }>(req)) ?? {};
+        const result = await resolveInput(body.input ?? "");
+        if (!result.ok) {
+          return json({ ok: false, errors: [{ where: "feed", message: result.reason }] }, 400);
+        }
+        saveSettings({ feedUrl: result.found.feedUrl, feedSkipped: false });
+        feedCache = { at: Date.now(), feed: result.found.feed };
+        return json({
+          ok: true,
+          via: result.found.via,
+          feedUrl: result.found.feedUrl,
+          show: {
+            title: result.found.feed.title,
+            episodes: result.found.feed.episodes.length,
+            podcastGuid: result.found.feed.podcastGuid,
+          },
+        });
+      }
+
+      if (path === "/api/setup/search" && req.method === "POST") {
+        const body = (await readJson<{ term?: string }>(req)) ?? {};
+        const term = (body.term ?? "").trim();
+        if (term.length < 3) {
+          return json({ ok: false, errors: [{ where: "search", message: "Type at least three characters" }] }, 400);
+        }
+        try {
+          const hits = await searchDirectory(term);
+          return json({ ok: true, hits, note: "That search went to Apple's podcast directory." });
+        } catch (err) {
+          return json({ ok: false, errors: [{ where: "search", message: String(err) }] }, 502);
+        }
       }
 
       if (path === "/api/setup/feed" && req.method === "POST") {
